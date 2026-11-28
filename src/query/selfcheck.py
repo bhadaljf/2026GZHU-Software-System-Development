@@ -5,12 +5,12 @@
     python -m src.query.selfcheck --export      # 顺手生成 export/ 下的样例 CSV
     python -m src.query.selfcheck --db data/app.db --run RUN20261120-01   # 跑真实库
 
-检查项：
-1. 最低录取分与末位考生分别计算（P-A3 上分别应为 690 与 S02/710）；
+检查项（mock 模式跑绑定假数据的具体断言，真库模式跑不绑定编号的通用断言）：
+1. 最低录取分与末位考生分别计算（mock：P-A3 上 690 与 S02/710；真库：min = 名单内最小分、末位 = admit_order 最大者）；
 2. 无人录取时 min_score 与 last_admitted 都是 None（P-G3），不得是 0；
 3. 未录取考生能拿到 R01—R07 的原因码；
 4. 分页参数边界（page/size 越界自动纠正）；
-5. 统计完成率、余额守恒核对不出错。
+5. 统计完成率、余额守恒核对（quota_total − carry_out − admitted = remaining）不出错。
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ import json
 import sys
 
 try:
-    from src.query import DB_PATH, is_db_ready
+    from src.query import DB_PATH, is_db_ready, use_mock
 except ImportError:
-    from query import DB_PATH, is_db_ready
+    from query import DB_PATH, is_db_ready, use_mock
 
 
 def _dump(title: str, obj) -> None:
@@ -30,7 +30,19 @@ def _dump(title: str, obj) -> None:
     print(json.dumps(obj, ensure_ascii=False, indent=2, default=str))
 
 
-def run(db: str | None = None, run_id: str = "RUN-MOCK", export: bool = False,
+def _latest_run_id(conn) -> str:
+    """取库里最近一次运行编号；取不到再退回 RUN-MOCK。"""
+    try:
+        row = conn.execute(
+            "SELECT run_id FROM run ORDER BY created_at DESC, run_id DESC LIMIT 1").fetchone()
+        if row:
+            return row[0]
+    except Exception:   # run 表还没建、或库是空的
+        pass
+    return "RUN-MOCK"
+
+
+def run(db: str | None = None, run_id: str | None = None, export: bool = False,
         mock: bool | None = None) -> int:
     from src.query.plan import get_plan_admissions
     from src.query.reasons import all_reasons, describe
@@ -38,40 +50,90 @@ def run(db: str | None = None, run_id: str = "RUN-MOCK", export: bool = False,
     from src.query.student import get_student_result
     from src.report.report import build_stats_report
 
-    # --db 指定了库就自己开一个只读连接，所有查询复用，避免反复建连
+    # 先定模式：mock=None 时看默认库是否就绪；真库模式下自建一个只读连接复用，
+    # 避免每次查询反复建连
+    mock_mode = use_mock(mock)
     conn = None
-    if db and mock is not True:
+    if not mock_mode:
         from src.query import connect
         conn = connect(db)
-    kwargs = {"mock": mock, "conn": conn}
+    # 没指定运行编号时不要硬塞 RUN-MOCK：库就绪了会自动走真库，用假 run_id 查真库
+    # 只会得到“全部 0 录取”的假失败。真库模式取库里最近一次运行。
+    if run_id is None:
+        run_id = "RUN-MOCK" if mock_mode else _latest_run_id(conn)
+    kwargs = {"mock": mock_mode, "conn": conn}
     failures: list[str] = []
 
     # 1 考生查询
-    for sid in ("S01", "S04", "S05", "S99"):
+    if mock_mode:
+        student_ids = ["S01", "S04", "S05", "S99"]
+    else:
+        student_ids = [row[0] for row in conn.execute(
+            "SELECT student_id FROM student ORDER BY student_id LIMIT 3").fetchall()]
+        student_ids.append("S99")   # 不存在的考生
+    for sid in student_ids:
         r = get_student_result(run_id, sid, **kwargs)
         _dump(f"考生 {sid}", r)
-        if sid == "S01" and not (r["admitted"] and r["plan_id"] == "P-A3"):
-            failures.append(f"S01 应录取 P-A3，实际 {r['plan_id']}")
-        if sid == "S05" and r["admitted"]:
-            failures.append("S05 应未录取")
+        if mock_mode:
+            if sid == "S01" and not (r["admitted"] and r["plan_id"] == "P-A3"):
+                failures.append(f"S01 应录取 P-A3，实际 {r['plan_id']}")
+            if sid == "S05" and r["admitted"]:
+                failures.append("S05 应未录取")
+        else:
+            want = conn.execute(
+                "SELECT COUNT(*) FROM admit_result WHERE run_id = ? AND student_id = ?",
+                (run_id, sid)).fetchone()[0]
+            if sid == "S99":
+                if r["exists"]:
+                    failures.append("S99 不存在却返回 exists=True")
+            elif bool(r["admitted"]) != (want > 0):
+                failures.append(f"{sid} 录取状态与库里 {want} 条结果不一致")
         if sid == "S99" and r["exists"]:
             failures.append("S99 不存在却返回 exists=True")
 
     # 2 计划名单（含“最低分 ≠ 末位考生”“无人录取”）
-    for pid in ("P-A3", "P-G3", "P-XXXX"):
+    if mock_mode:
+        plan_ids = ["P-A3", "P-G3", "P-XXXX"]
+    else:
+        plan_ids = [row[0] for row in conn.execute(
+            "SELECT plan_id FROM plan ORDER BY plan_id LIMIT 3").fetchall()]
+        plan_ids.append("P-XXXX")
+    for pid in plan_ids:
         r = get_plan_admissions(run_id, pid, page=1, size=100, **kwargs)
         _dump(f"计划 {pid}", r)
-    r_a3 = get_plan_admissions(run_id, "P-A3", **kwargs)
-    if r_a3["exists"]:
-        if r_a3["min_score"] != 690:
-            failures.append(f"P-A3 最低录取分应为 690，实际 {r_a3['min_score']}")
-        if not r_a3["last_admitted"] or r_a3["last_admitted"]["student_id"] != "S02":
-            failures.append("P-A3 末位考生应为 S02")
-        if r_a3["min_score"] == (r_a3["last_admitted"] or {}).get("score"):
-            failures.append("P-A3 最低分与末位考生分数相同，无法验证两个口径分开算")
-    r_g3 = get_plan_admissions(run_id, "P-G3", **kwargs)
-    if r_g3["exists"] and (r_g3["min_score"] is not None or r_g3["last_admitted"] is not None):
-        failures.append("P-G3 无人录取，min_score 与 last_admitted 都应为 None（显示“无”）")
+        if not r["exists"]:
+            continue
+        # 通用口径：只看返回值与库内明细是否自洽，不绑定任何具体学校/计划编号
+        if r["admitted_count"] == 0:
+            if r["min_score"] is not None or r["last_admitted"] is not None:
+                failures.append(f"{pid} 无人录取，min_score 与 last_admitted 应为 None（显示“无”）")
+        else:
+            scores = [i["score"] for i in r["items"]]
+            orders = [i["admit_order"] for i in r["items"]]
+            if scores and r["min_score"] != min(scores):
+                failures.append(f"{pid} 最低录取分应为 {min(scores)}，实际 {r['min_score']}")
+            if orders and r["last_admitted"]["admit_order"] != max(orders):
+                failures.append(f"{pid} 末位考生应为 admit_order 最大者 {max(orders)}")
+        if r["quota_total"] is not None:
+            expected = r["quota_total"] - r["carry_out"] - r["admitted_count"]
+            if expected != r["remaining"]:
+                failures.append(
+                    f"{pid} 余额对不上：quota_total={r['quota_total']} carry_out={r['carry_out']}"
+                    f" admitted={r['admitted_count']} remaining={r['remaining']}，应为 {expected}")
+
+    if mock_mode:
+        r_a3 = get_plan_admissions(run_id, "P-A3", **kwargs)
+        if r_a3["exists"]:
+            if r_a3["min_score"] != 690:
+                failures.append(f"P-A3 最低录取分应为 690，实际 {r_a3['min_score']}")
+            if not r_a3["last_admitted"] or r_a3["last_admitted"]["student_id"] != "S02":
+                failures.append("P-A3 末位考生应为 S02")
+            if r_a3["min_score"] == (r_a3["last_admitted"] or {}).get("score"):
+                failures.append("P-A3 最低分与末位考生分数相同，无法验证两个口径分开算")
+        r_g3 = get_plan_admissions(run_id, "P-G3", **kwargs)
+        if r_g3["exists"] and (r_g3["min_score"] is not None
+                               or r_g3["last_admitted"] is not None):
+            failures.append("P-G3 无人录取，min_score 与 last_admitted 都应为 None（显示“无”）")
 
     # 3 分页边界
     r_edge = get_plan_admissions(run_id, "P-A3", page=0, size=0, **kwargs)
@@ -121,7 +183,7 @@ def run(db: str | None = None, run_id: str = "RUN-MOCK", export: bool = False,
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="4 号查询统计自检")
     ap.add_argument("--db", default=None, help=f"数据库路径，默认 {DB_PATH}")
-    ap.add_argument("--run", default="RUN-MOCK", help="运行编号")
+    ap.add_argument("--run", default=None, help="运行编号；不填时 mock 用 RUN-MOCK，真库取库里最近一次运行")
     ap.add_argument("--export", action="store_true", help="同时生成 export/ 样例 CSV")
     ap.add_argument("--mock", choices=["auto", "1", "0"], default="auto",
                     help="auto=库可用就用真库；1=强制 mock；0=强制真库")

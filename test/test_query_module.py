@@ -109,7 +109,7 @@ PLANS = [
     ("P-C2", 2026, "H01", 2, "quota", 1, 492, 0),
     ("P-A3", 2026, "H01", 3, "unified", 2, 492, 0),
     ("P-B3", 2026, "H02", 3, "unified", 1, 680, 0),
-    ("P-G3", 2026, "H03", 3, "unified", 1, 700, 1),
+    ("P-G3", 2026, "H03", 3, "unified", 1, 700, 0),  # 无人录取，余缺 1 已转给 P-X4
     ("P-E4", 2026, "H03", 4, "unified", 2, 492, 2),
     ("P-X4", 2026, "H03", 4, "unified", 3, 492, 4),  # 有 1 个转入名额，有效计划 4
 ]
@@ -160,7 +160,7 @@ SUMMARY_ROWS = [
     (RUN, "P-C2", 2, "quota", "H01", "A 校", 1, 0, 1, 1, 0, 700, 700, "S03", 700, 2, 1, 1),
     (RUN, "P-A3", 3, "unified", "H01", "A 校", 2, 0, 2, 2, 0, 690, 710, "S02", 710, 1, 2, 2),
     (RUN, "P-B3", 3, "unified", "H02", "B 校", 1, 0, 1, 1, 0, 715, 715, "S06", 715, 1, 1, 1),
-    (RUN, "P-G3", 3, "unified", "H03", "C 校", 1, 0, 1, 0, 1, None, None, None, None, None, None, None),
+    (RUN, "P-G3", 3, "unified", "H03", "C 校", 1, 0, 1, 0, 0, None, None, None, None, None, None, None),
     (RUN, "P-E4", 4, "unified", "H03", "C 校", 2, 0, 2, 0, 2, None, None, None, None, None, None, None),
     (RUN, "P-X4", 4, "unified", "H03", "C 校", 3, 1, 4, 0, 4, None, None, None, None, None, None, None),
 ]
@@ -198,7 +198,7 @@ def build_db(path: Path, *, with_summary: bool = False, break_conservation: bool
               [(l[0], RUN, l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], "") 
                for l in LOGS])
         _exec(cur, "INSERT INTO carry_log VALUES (?,?,?,?,?,?,?,?)",
-              [("C-01", RUN, 3, "P-X4", "H03", 1, "三批余缺转入", "2026-11-28T10:05:00+08:00")])
+              [("C-01", RUN, 3, "P-X4", "H03", 1, "P-G3:1", "2026-11-28T10:05:00+08:00")])
         if with_summary:
             conn.executescript(summary_ddl())
             cur.executemany("INSERT INTO plan_summary VALUES " + "(" + ",".join(["?"] * 18) + ")",
@@ -428,8 +428,13 @@ class DbStatsTests(_DbCase):
         self.assertEqual(r["quota_total"], 4)
         self.assertEqual(r["admitted_count"], 3)
         self.assertAlmostEqual(r["completion_rate"], 0.75, places=4)
-        self.assertEqual(r["unfilled_quota"], 1)
-        self.assertEqual(r["unfilled_plans"], 1)
+        # P-G3 余缺 1 已转给四批 P-X4：未完成名额必须扣掉转出，否则会把“按规则转走”
+        # 误报成“没招满”；R30 完成率分母不变，另给一组扣转出的口径做补充。
+        self.assertEqual(r["carry_out_quota"], 1)
+        self.assertEqual(r["net_quota"], 3)
+        self.assertAlmostEqual(r["completion_rate_net"], 1.0, places=4)
+        self.assertEqual(r["unfilled_quota"], 0)
+        self.assertEqual(r["unfilled_plans"], 0)
         self.assertEqual(r["min_score"], 690)
         self.assertEqual(r["volunteered_students"], 6)   # 按人去重
         self.assertEqual(r["unadmitted_students"], 3)    # S03 前批已录、S04、S05
@@ -507,8 +512,10 @@ class DbSummaryTests(_DbCase):
         r = self.q(get_batch_stats, RUN, 3)
         self.assertEqual(r["source"], "summary")
         for key, want in (("plan_count", 3), ("quota_total", 4), ("admitted_count", 3),
-                          ("completion_rate", 0.75), ("unfilled_quota", 1),
-                          ("unfilled_plans", 1), ("min_score", 690), ("max_score", 715)):
+                          ("completion_rate", 0.75), ("carry_out_quota", 1),
+                          ("net_quota", 3), ("completion_rate_net", 1.0),
+                          ("unfilled_quota", 0),
+                          ("unfilled_plans", 0), ("min_score", 690), ("max_score", 715)):
             self.assertEqual(r[key], want, msg=key)
         self.assertEqual(len(r["plans"]), 3)
 
@@ -549,6 +556,14 @@ class DbSummaryTests(_DbCase):
 
     def test_33_未建索引时报出清单(self):
         self.assertEqual(len(missing_indexes(self.conn)), len(INDEX_DDL))
+
+    def test_51_汇总表来源同样带转出(self):
+        # 汇总表不存转出列（不改 2 号的表结构），由 stats 读取后补，两个来源行结构必须一致
+        r = self.q(get_batch_stats, RUN, 3)
+        self.assertEqual(r["source"], "summary")
+        self.assertEqual(r["carry_out_quota"], 1)
+        g3 = next(p for p in r["plans"] if p["plan_id"] == "P-G3")
+        self.assertEqual(g3["carry_out"], 1)
 
 
 class DbSummaryRefreshTests(_DbCase):
@@ -607,6 +622,54 @@ class DbBrokenTests(_DbCase):
         self.assertEqual(bad["plan_id"], "P-A3")
         self.assertEqual(bad["expected_remaining"], 0)
         self.assertEqual(bad["remaining"], 1)
+
+    def test_50_不一致行带出转出字段(self):
+        r = self.q(build_stats_report, RUN)
+        bad = r["conservation"]["items"][0]
+        self.assertIn("carry_out", bad)
+        self.assertEqual(bad["carry_out"], 0)
+
+
+# ================================================================ C2. 结转转出识别
+
+class DbCarryOutTests(_DbCase):
+    """转入/转出的口径：第二阶段接真库时才暴露的问题，见 docs/04 第 5.4 节。
+
+    契约 carry_log 只有 to_plan_id（转入方）与 from_batch（转出批次），没有
+    from_plan_id；转出来源只在 source_note 文本里。第一批、第二批余缺转走之后
+    原计划的 remaining 会被引擎清零，若只按 quota − admitted 核对必定误报。
+    """
+
+    def test_47_计划层转出能对上余额(self):
+        r = self.q(get_plan_admissions, RUN, "P-G3")
+        self.assertEqual(r["carry_out"], 1)
+        self.assertEqual(r["carry_in"], 0)
+        self.assertEqual(r["quota_total"], 1)
+        self.assertEqual(r["quota"] - r["carry_out"] - r["admitted_count"], r["remaining"])
+        self.assertEqual(r["remaining"], 0)
+        self.assertIsNone(r["min_score"])  # 转出不等于有人录取
+
+    def test_48_转出计入守恒核对(self):
+        r = self.q(build_stats_report, RUN)
+        self.assertEqual(r["conservation"]["mismatch"], 0)
+        self.assertEqual(r["conservation"]["carry_out_unparsed"], 0)
+        self.assertIn("carry_out", r["conservation"]["formula"])
+
+    def test_49_source_note认不出就单列不静默当0(self):
+        # 把转出说明改成人话：拿不到 from_plan_id 就认不出转出，
+        # 此时不能假装转出是 0（那会把 P-G3 误判成不一致），必须报“无法识别”。
+        writer = sqlite3.connect(str(self.db))
+        try:
+            writer.execute("UPDATE carry_log SET source_note = ? WHERE carry_id = 'C-01'",
+                           ("三批余缺转入",))
+            writer.commit()
+        finally:
+            writer.close()
+
+        r = self.q(build_stats_report, RUN)
+        self.assertEqual(r["conservation"]["carry_out_unparsed"], 1)
+        ids = {i["plan_id"] for i in r["conservation"]["items"]}
+        self.assertIn("P-G3", ids, "转出认不出时应显式报不一致，交人工判断")
 
 
 # ================================================================ D. 原因码与导出

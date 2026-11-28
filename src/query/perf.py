@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import sqlite3
 import time
 
@@ -181,15 +182,20 @@ CREATE TABLE IF NOT EXISTS {SUMMARY_TABLE} (
 );"""
 
 
-# 建议索引：固定索引名，便于 missing_indexes() 判断是否已建
+# 建议索引：只列 db/schema_log.sql 里确实还没有的，固定索引名便于 missing_indexes() 判断。
+# 3 号已经建好、够用、不必重复建的（避免同名冲突或双份索引）：
+#   idx_admit_result_run_plan (run_id, plan_id, admit_order)  -> 计划名单排序已覆盖
+#   idx_admit_result_run_batch (run_id, batch)                -> 分批次统计已覆盖
+#   idx_admit_log_run_student  (run_id, student_id, batch, volunteer_no) -> 考生追踪已覆盖
+#   idx_admit_log_run_plan_reason (run_id, plan_id, reason_code) -> 按计划查原因码已覆盖
+#   idx_carry_log_run_target   (run_id, to_plan_id)           -> 转入汇总已覆盖
+# 剩下这三条是 4 号三类查询里还没被覆盖的取数路径。
 INDEX_DDL: tuple[tuple[str, str], ...] = (
-    ("idx_admit_result_run_plan_order", "admit_result (run_id, plan_id, admit_order)"),
     ("idx_admit_result_run_student", "admit_result (run_id, student_id)"),
-    ("idx_admit_result_run_batch", "admit_result (run_id, batch)"),
-    ("idx_admit_log_run_student", "admit_log (run_id, student_id)"),
+    ("idx_admit_result_run_batch_student", "admit_result (run_id, batch, student_id)"),
+    ("idx_volunteer_batch_student", "volunteer (batch, student_id)"),
     ("idx_volunteer_student_year", "volunteer (student_id, year, batch, seq)"),
-    ("idx_plan_school_batch", "plan (high_school_id, batch)"),
-    ("idx_carry_log_run_plan", "carry_log (run_id, to_plan_id)"),
+    ("idx_plan_school_batch", "plan (high_school_id, batch, plan_id)"),
 )
 
 
@@ -206,3 +212,43 @@ def missing_indexes(conn: sqlite3.Connection) -> list[str]:
     except sqlite3.Error:
         return [name for name, _ in INDEX_DDL]
     return [name for name, _ in INDEX_DDL if name not in found]
+
+
+# ---------------------------------------------------------------- 结转（转出）识别
+
+# db/schema.sql 的 carry_log 只有 to_plan_id（转入方）和 from_batch（转出批次），
+# 没有 from_plan_id 字段；实际转出来源写在 source_note 里，格式由 3 号 quota.py
+# 固定为 "P01:3, P04:1"。所以这里按该格式反解，解析不出的条目单独计数，
+# 保留到核对结果里，绝不静默当成 0。
+CARRY_NOTE_PATTERN = re.compile(r"([A-Za-z0-9_\-]+):(\d+)")
+
+
+def carry_out_map(cur: sqlite3.Cursor, run_id: str) -> tuple[dict[str, int], int]:
+    """返回 ({plan_id: 转出数量}, 无法解析的结转条数)。
+
+    无法解析而不是报错：老数据或手填 source_note 时仍要能出报表，只是核对结论
+    会标成"转出无法识别"，由人看，不替它猜。
+    """
+    try:
+        rows = cur.execute(
+            "SELECT amount, source_note FROM carry_log WHERE run_id = ?",
+            (run_id,)).fetchall()
+    except sqlite3.Error:
+        return {}, 0
+
+    out: dict[str, int] = {}
+    unparsed = 0
+    for row in rows:
+        note = (row["source_note"] or "") if not isinstance(row, tuple) else (row[1] or "")
+        amount = row["amount"] if not isinstance(row, tuple) else row[0]
+        found = CARRY_NOTE_PATTERN.findall(note)
+        if not found:
+            unparsed += 1
+            continue
+        total = sum(int(num) for _, num in found)
+        if total != int(amount or 0):
+            unparsed += 1
+            continue
+        for plan_id, num in found:
+            out[plan_id] = out.get(plan_id, 0) + int(num)
+    return out, unparsed

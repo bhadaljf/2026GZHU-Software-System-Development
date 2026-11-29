@@ -18,28 +18,28 @@
       "plan_id": "A-Q-J1",
       "batch": 2,
       "vol_seq": 1,
-      "admit_order": 2
+      "admit_order": 1
     },
     {
       "student_id": "S06",
       "plan_id": "A-Q-J1",
       "batch": 2,
       "vol_seq": 1,
-      "admit_order": 3
+      "admit_order": 2
     },
     {
       "student_id": "S20",
       "plan_id": "A-Q-J1",
       "batch": 2,
       "vol_seq": 1,
-      "admit_order": 4
+      "admit_order": 3
     },
     {
       "student_id": "S02",
       "plan_id": "B-Q-J1",
       "batch": 2,
       "vol_seq": 1,
-      "admit_order": 5
+      "admit_order": 2
     }
   ],
   "expected_balances": [

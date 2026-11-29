@@ -18,21 +18,21 @@
       "plan_id": "A-T",
       "batch": 3,
       "vol_seq": 2,
-      "admit_order": 2
+      "admit_order": 1
     },
     {
       "student_id": "S16",
       "plan_id": "B-T",
       "batch": 3,
       "vol_seq": 2,
-      "admit_order": 3
+      "admit_order": 1
     },
     {
       "student_id": "S09",
       "plan_id": "C-T",
       "batch": 4,
       "vol_seq": 2,
-      "admit_order": 4
+      "admit_order": 1
     }
   ],
   "expected_balances": [

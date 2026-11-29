@@ -143,7 +143,14 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
     }
     try:
         out = run_batches(dataset, rules, run_id, batches)
-        write_results(run_id, out.results, out.logs)
+        write_results(
+            run_id,
+            out.results,
+            out.logs,
+            carry_logs=getattr(out, "carry_logs", None),
+            leftover=getattr(out, "leftover", None),
+            db_path=str(DB_PATH),
+        )
     except Exception as exc:  # 引擎异常要让页面看到，而不是伪装成完成
         _PROGRESS[run_id] = {
             "stage": "error",

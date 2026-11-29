@@ -1,0 +1,344 @@
+{
+  "middle_schools": [
+    {
+      "school_id": "M01",
+      "name": "初中A",
+      "district": "A区"
+    },
+    {
+      "school_id": "M02",
+      "name": "初中B",
+      "district": "B区"
+    }
+  ],
+  "high_schools": [
+    {
+      "school_id": "H01",
+      "name": "示范高中1",
+      "type": "demo",
+      "recruit_batch": 3
+    },
+    {
+      "school_id": "H02",
+      "name": "示范高中2",
+      "type": "demo",
+      "recruit_batch": 3
+    },
+    {
+      "school_id": "H03",
+      "name": "普高3",
+      "type": "normal",
+      "recruit_batch": 4
+    },
+    {
+      "school_id": "H04",
+      "name": "普高4",
+      "type": "normal",
+      "recruit_batch": 4
+    }
+  ],
+  "students": [
+    {
+      "student_id": "S00",
+      "name": "考生00",
+      "junior_school_id": "M01",
+      "score": 710,
+      "tie_seq": 1
+    },
+    {
+      "student_id": "S01",
+      "name": "考生01",
+      "junior_school_id": "M02",
+      "score": 680,
+      "tie_seq": 2
+    },
+    {
+      "student_id": "S02",
+      "name": "考生02",
+      "junior_school_id": "M01",
+      "score": 655,
+      "tie_seq": 3
+    },
+    {
+      "student_id": "S03",
+      "name": "考生03",
+      "junior_school_id": "M02",
+      "score": 620,
+      "tie_seq": 4
+    },
+    {
+      "student_id": "S04",
+      "name": "考生04",
+      "junior_school_id": "M01",
+      "score": 590,
+      "tie_seq": 5
+    },
+    {
+      "student_id": "S05",
+      "name": "考生05",
+      "junior_school_id": "M02",
+      "score": 560,
+      "tie_seq": 6
+    },
+    {
+      "student_id": "S06",
+      "name": "考生06",
+      "junior_school_id": "M01",
+      "score": 530,
+      "tie_seq": 7
+    },
+    {
+      "student_id": "S07",
+      "name": "考生07",
+      "junior_school_id": "M02",
+      "score": 510,
+      "tie_seq": 8
+    },
+    {
+      "student_id": "S08",
+      "name": "考生08",
+      "junior_school_id": "M01",
+      "score": 690,
+      "tie_seq": 9
+    },
+    {
+      "student_id": "S09",
+      "name": "考生09",
+      "junior_school_id": "M02",
+      "score": 665,
+      "tie_seq": 10
+    },
+    {
+      "student_id": "S10",
+      "name": "考生10",
+      "junior_school_id": "M01",
+      "score": 630,
+      "tie_seq": 11
+    },
+    {
+      "student_id": "S11",
+      "name": "考生11",
+      "junior_school_id": "M02",
+      "score": 600,
+      "tie_seq": 12
+    },
+    {
+      "student_id": "S12",
+      "name": "考生12",
+      "junior_school_id": "M01",
+      "score": 575,
+      "tie_seq": 13
+    },
+    {
+      "student_id": "S13",
+      "name": "考生13",
+      "junior_school_id": "M02",
+      "score": 545,
+      "tie_seq": 14
+    },
+    {
+      "student_id": "S14",
+      "name": "考生14",
+      "junior_school_id": "M01",
+      "score": 520,
+      "tie_seq": 15
+    },
+    {
+      "student_id": "S15",
+      "name": "考生15",
+      "junior_school_id": "M02",
+      "score": 480,
+      "tie_seq": 16
+    }
+  ],
+  "plans": [
+    {
+      "plan_id": "P01",
+      "year": 2026,
+      "high_school_id": "H01",
+      "batch": 1,
+      "category": "self_recruit",
+      "quota": 4,
+      "control_line": 500,
+      "remaining": 4
+    },
+    {
+      "plan_id": "P02",
+      "year": 2026,
+      "high_school_id": "H01",
+      "batch": 2,
+      "category": "quota",
+      "quota": 10,
+      "control_line": 492,
+      "remaining": 10
+    },
+    {
+      "plan_id": "P03",
+      "year": 2026,
+      "high_school_id": "H01",
+      "batch": 3,
+      "category": "unified",
+      "quota": 16,
+      "control_line": 492,
+      "remaining": 16
+    },
+    {
+      "plan_id": "P04",
+      "year": 2026,
+      "high_school_id": "H02",
+      "batch": 1,
+      "category": "self_recruit",
+      "quota": 2,
+      "control_line": 520,
+      "remaining": 2
+    },
+    {
+      "plan_id": "P05",
+      "year": 2026,
+      "high_school_id": "H02",
+      "batch": 2,
+      "category": "quota",
+      "quota": 8,
+      "control_line": 492,
+      "remaining": 8
+    },
+    {
+      "plan_id": "P06",
+      "year": 2026,
+      "high_school_id": "H02",
+      "batch": 3,
+      "category": "unified",
+      "quota": 12,
+      "control_line": 492,
+      "remaining": 12
+    },
+    {
+      "plan_id": "P07",
+      "year": 2026,
+      "high_school_id": "H03",
+      "batch": 4,
+      "category": "unified",
+      "quota": 20,
+      "control_line": 492,
+      "remaining": 20
+    },
+    {
+      "plan_id": "P08",
+      "year": 2026,
+      "high_school_id": "H04",
+      "batch": 4,
+      "category": "unified",
+      "quota": 18,
+      "control_line": 492,
+      "remaining": 18
+    }
+  ],
+  "quota_plans": [
+    {
+      "plan_id": "P02",
+      "junior_school_id": "M01",
+      "quota": 6
+    },
+    {
+      "plan_id": "P02",
+      "junior_school_id": "M02",
+      "quota": 4
+    },
+    {
+      "plan_id": "P05",
+      "junior_school_id": "M01",
+      "quota": 5
+    },
+    {
+      "plan_id": "P05",
+      "junior_school_id": "M02",
+      "quota": 3
+    }
+  ],
+  "self_recruit_eligibilities": [
+    {
+      "student_id": "S00",
+      "high_school_id": "H01",
+      "status": "ok",
+      "rank": 1
+    },
+    {
+      "student_id": "S01",
+      "high_school_id": "H01",
+      "status": "ok",
+      "rank": 2
+    },
+    {
+      "student_id": "S08",
+      "high_school_id": "H02",
+      "status": "ok",
+      "rank": 1
+    },
+    {
+      "student_id": "S09",
+      "high_school_id": "H02",
+      "status": "ok",
+      "rank": 2
+    }
+  ],
+  "volunteers": [
+    {
+      "year": 2026,
+      "student_id": "S00",
+      "batch": 1,
+      "seq": 1,
+      "plan_id": "P01"
+    },
+    {
+      "year": 2026,
+      "student_id": "S00",
+      "batch": 3,
+      "seq": 1,
+      "plan_id": "P03"
+    },
+    {
+      "year": 2026,
+      "student_id": "S01",
+      "batch": 1,
+      "seq": 1,
+      "plan_id": "P01"
+    },
+    {
+      "year": 2026,
+      "student_id": "S01",
+      "batch": 3,
+      "seq": 1,
+      "plan_id": "P03"
+    },
+    {
+      "year": 2026,
+      "student_id": "S08",
+      "batch": 1,
+      "seq": 1,
+      "plan_id": "P04"
+    },
+    {
+      "year": 2026,
+      "student_id": "S08",
+      "batch": 3,
+      "seq": 1,
+      "plan_id": "P06"
+    },
+    {
+      "year": 2026,
+      "student_id": "S09",
+      "batch": 1,
+      "seq": 1,
+      "plan_id": "P04"
+    },
+    {
+      "year": 2026,
+      "student_id": "S09",
+      "batch": 3,
+      "seq": 1,
+      "plan_id": "P06"
+    }
+  ],
+  "data_version": "small-seed_small",
+  "seed": 20261119
+}

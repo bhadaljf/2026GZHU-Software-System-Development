@@ -372,4 +372,21 @@ def load_dataset(out_dir: str) -> Dataset:
         raise FileNotFoundError(f"找不到数据集文件：{json_path}")
     with open(json_path, "r", encoding="utf-8") as f:
         raw = json.load(f)
-    return Dataset(**raw)
+
+    # json 反序列化只得到 dict；这里必须把每个嵌套集合重新实例化为 dataclass，
+    # 否则 validate() 等按属性访问的代码会报
+    # "'dict' object has no attribute 'school_id'"。
+    return Dataset(
+        middle_schools=[MiddleSchool(**row) for row in raw["middle_schools"]],
+        high_schools=[HighSchool(**row) for row in raw["high_schools"]],
+        students=[Student(**row) for row in raw["students"]],
+        plans=[Plan(**row) for row in raw["plans"]],
+        quota_plans=[QuotaPlan(**row) for row in raw["quota_plans"]],
+        self_recruit_eligibilities=[
+            SelfRecruitEligibility(**row)
+            for row in raw["self_recruit_eligibilities"]
+        ],
+        volunteers=[Volunteer(**row) for row in raw["volunteers"]],
+        data_version=str(raw.get("data_version", "")),
+        seed=raw.get("seed"),
+    )

@@ -1,4 +1,4 @@
-"""查询与统计包（4 号：黎俊彤）。
+"""查询与统计包（4 号）。
 
 职责边界（见 docs/09_接口清单.md 第 3 节）：
 - 只读 SQLite 中的主数据表、plan 表与结果/日志表（admit_result / admit_log / carry_log），

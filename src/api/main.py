@@ -189,19 +189,24 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
         _PROGRESS[run_id] = {"stage": "running", "done": 0, "total": len(batches), "balances": []}
         try:
             out = run_batches(dataset, rules, run_id, batches)
-            try:
-                # 2 号 W2 的签名是 write_results(conn, run_out)
-                write_results(conn, out)
-            except TypeError:
-                # docs/09 首版签名兜底
-                write_results(run_id, out.results, out.logs)
+            write_results(
+                run_id,
+                out.results,
+                out.logs,
+                carry_logs=getattr(out, "carry_logs", None),
+                leftover=getattr(out, "leftover", None),
+                conn=conn,
+            )
+            conn.commit()
         except NotImplementedError as exc:
+            conn.rollback()
             _PROGRESS[run_id] = {
                 "stage": "error", "done": 0, "total": len(batches),
                 "balances": [], "detail": str(exc),
             }
             raise HTTPException(status_code=501, detail=f"投档结果写入未实现: {exc}") from exc
         except Exception as exc:
+            conn.rollback()
             _PROGRESS[run_id] = {
                 "stage": "error", "done": 0, "total": len(batches),
                 "balances": [], "detail": str(exc),

@@ -195,7 +195,7 @@ def build_db(path: Path, *, with_summary: bool = False, break_conservation: bool
         _exec(cur, "INSERT INTO admit_result VALUES (?,?,?,?,?,?,?,?,?)",
               [(r[0], RUN, r[1], r[2], r[3], r[4], r[5], r[6], r[7]) for r in RESULTS])
         _exec(cur, "INSERT INTO admit_log VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-              [(l[0], RUN, l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], "") 
+              [(l[0], RUN, l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], "")
                for l in LOGS])
         _exec(cur, "INSERT INTO carry_log VALUES (?,?,?,?,?,?,?,?)",
               [("C-01", RUN, 3, "P-X4", "H03", 1, "P-G3:1", "2026-11-28T10:05:00+08:00")])

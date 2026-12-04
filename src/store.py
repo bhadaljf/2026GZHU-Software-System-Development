@@ -5,7 +5,16 @@ import sqlite3  # 导入sqlite驱动
 import os  # 导入文件系统操作
 import time  # W2新增：统计导入耗时
 from typing import List
-from src.types import Dataset, Issue, RunOutput  # 导入自定义类型，W2增加RunOutput
+from src.types import Dataset, Issue
+
+
+DEFAULT_DB_PATH = "data/app.db"
+
+try:
+    from src.query.perf import summary_delete_sql, summary_insert_sql
+except ImportError:  # pragma: no cover - 允许查询汇总模块尚未安装时降级
+    summary_delete_sql = None
+    summary_insert_sql = None
 
 
 def connect(db_path: str) -> sqlite3.Connection:
@@ -98,10 +107,147 @@ def write_dataset(conn: sqlite3.Connection, dataset: Dataset) -> List[Issue]:
     return issues
 
 
-def write_results(conn: sqlite3.Connection, run_out: RunOutput):
+def write_results(
+    run_id,
+    results,
+    logs,
+    carry_logs=None,
+    leftover=None,
+    db_path=None,
+    conn=None,
+):
+    """幂等写入一轮投档结果，并回填余额、刷新统计汇总表。
+
+    ``results``、``logs``、``carry_logs`` 与 ``leftover`` 对应
+    ``src.engine.runner.RunOutput`` 的同名属性。已有连接由调用方负责事务；
+    未传连接时，本函数创建连接并提交或回滚。
     """
-    W2占位函数:写入投档模拟运行输出RunOutput
-    实际实现由3号主要负责,2号预留对外接口;
-    run、admit_result、admit_log、carry_log属于schema_run.sql / schema_log.sql,本模块不建表
-    """
-    raise NotImplementedError("write_results 投档结果写入,由3号实现,W2预留接口签名")
+    own_conn = conn is None
+    if own_conn:
+        conn = connect(db_path or DEFAULT_DB_PATH)
+
+    cur = conn.cursor()
+    stats = {
+        "run_id": run_id,
+        "admit_result": 0,
+        "admit_log": 0,
+        "carry_log": 0,
+        "remaining_updated": 0,
+        "remaining_source": "missing",
+        "summary_refreshed": False,
+    }
+    try:
+        # 同一 run 重跑先清除旧产物，避免录取与结转重复累加（R26、R38）。
+        cur.execute("DELETE FROM admit_log WHERE run_id = ?", (run_id,))
+        cur.execute("DELETE FROM admit_result WHERE run_id = ?", (run_id,))
+        cur.execute("DELETE FROM carry_log WHERE run_id = ?", (run_id,))
+
+        result_rows = [
+            (
+                row.get("result_id"),
+                run_id,
+                row["student_id"],
+                row["plan_id"],
+                int(row["batch"]),
+                int(row["score"]),
+                int(row["tie_seq"]),
+                int(row["volunteer_no"]),
+                int(row["admit_order"]),
+            )
+            for row in (results or [])
+        ]
+        cur.executemany(
+            "INSERT INTO admit_result "
+            "(result_id, run_id, student_id, plan_id, batch, score, tie_seq, "
+            "volunteer_no, admit_order) VALUES (?,?,?,?,?,?,?,?,?)",
+            result_rows,
+        )
+        stats["admit_result"] = len(result_rows)
+
+        log_rows = [
+            (
+                row.get("log_id"),
+                run_id,
+                int(row["batch"]),
+                int(row["band"]),
+                row.get("volunteer_no"),
+                row.get("plan_id"),
+                row.get("student_id"),
+                row["action"],
+                row.get("reason_code"),
+                row.get("balance_before"),
+                row.get("balance_after"),
+                row.get("note"),
+            )
+            for row in (logs or [])
+        ]
+        cur.executemany(
+            "INSERT INTO admit_log "
+            "(log_id, run_id, batch, band, volunteer_no, plan_id, student_id, "
+            "action, reason_code, balance_before, balance_after, note) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            log_rows,
+        )
+        stats["admit_log"] = len(log_rows)
+
+        carry_rows = [
+            (
+                row.get("carry_id"),
+                run_id,
+                int(row["from_batch"]),
+                row["to_plan_id"],
+                row["high_school_id"],
+                int(row["amount"]),
+                row.get("source_note"),
+            )
+            for row in (carry_logs or [])
+        ]
+        if carry_rows:
+            cur.executemany(
+                "INSERT INTO carry_log "
+                "(carry_id, run_id, from_batch, to_plan_id, high_school_id, "
+                "amount, source_note) VALUES (?,?,?,?,?,?,?)",
+                carry_rows,
+            )
+        stats["carry_log"] = len(carry_rows)
+
+        # 不能用 quota - COUNT(*) 反算；第一、二批转出后余额应为 0。
+        if leftover is not None:
+            balance_rows = [
+                (int(amount), plan_id) for plan_id, amount in leftover.items()
+            ]
+            cur.executemany(
+                "UPDATE plan SET remaining = ? WHERE plan_id = ?",
+                balance_rows,
+            )
+            stats["remaining_updated"] = len(balance_rows)
+            stats["remaining_source"] = "leftover"
+
+        if summary_delete_sql and summary_insert_sql:
+            run_row = cur.execute(
+                "SELECT year FROM run WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            year = run_row[0] if run_row else None
+            if year is not None:
+                try:
+                    cur.execute(summary_delete_sql(), {"run_id": run_id})
+                    cur.execute(
+                        summary_insert_sql(),
+                        {"run_id": run_id, "year": year},
+                    )
+                    stats["summary_refreshed"] = True
+                except sqlite3.OperationalError as exc:
+                    if "no such table" not in str(exc).lower():
+                        raise
+
+        if own_conn:
+            conn.commit()
+    except Exception:
+        if own_conn:
+            conn.rollback()
+        raise
+    finally:
+        if own_conn:
+            conn.close()
+
+    return stats

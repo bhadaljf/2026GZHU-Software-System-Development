@@ -1,0 +1,168 @@
+{
+  "case_id": "c01",
+  "params": {
+    "L": 492,
+    "G1": 712,
+    "delta": 40
+  },
+  "expected_admissions": [
+    {
+      "student_id": "S01",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 2,
+      "admit_order": 1
+    },
+    {
+      "student_id": "S09",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 2
+    },
+    {
+      "student_id": "S03",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 3
+    },
+    {
+      "student_id": "S11",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 4
+    }
+  ],
+  "expected_balances": [
+    {
+      "plan_id": "P01",
+      "initial": 4,
+      "carry_in": 0,
+      "carry_out": 4,
+      "admitted": 0,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P02",
+      "initial": 10,
+      "carry_in": 0,
+      "carry_out": 6,
+      "admitted": 4,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P03",
+      "initial": 16,
+      "carry_in": 10,
+      "carry_out": 0,
+      "admitted": 0,
+      "remaining": 26
+    },
+    {
+      "plan_id": "P04",
+      "initial": 2,
+      "carry_in": 0,
+      "carry_out": 2,
+      "admitted": 0,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P05",
+      "initial": 8,
+      "carry_in": 0,
+      "carry_out": 8,
+      "admitted": 0,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P06",
+      "initial": 12,
+      "carry_in": 10,
+      "carry_out": 0,
+      "admitted": 0,
+      "remaining": 22
+    },
+    {
+      "plan_id": "P07",
+      "initial": 20,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 0,
+      "remaining": 20
+    },
+    {
+      "plan_id": "P08",
+      "initial": 18,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 0,
+      "remaining": 18
+    }
+  ],
+  "expected_stats": [
+    {
+      "plan_id": "P01",
+      "min_score": "无",
+      "last_student": "无",
+      "last_score": "无",
+      "last_vol_seq": null
+    },
+    {
+      "plan_id": "P02",
+      "min_score": 600,
+      "last_student": "S11",
+      "last_score": 600,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P03",
+      "min_score": "无",
+      "last_student": "无",
+      "last_score": "无",
+      "last_vol_seq": null
+    },
+    {
+      "plan_id": "P04",
+      "min_score": "无",
+      "last_student": "无",
+      "last_score": "无",
+      "last_vol_seq": null
+    },
+    {
+      "plan_id": "P05",
+      "min_score": "无",
+      "last_student": "无",
+      "last_score": "无",
+      "last_vol_seq": null
+    },
+    {
+      "plan_id": "P06",
+      "min_score": "无",
+      "last_student": "无",
+      "last_score": "无",
+      "last_vol_seq": null
+    },
+    {
+      "plan_id": "P07",
+      "min_score": "无",
+      "last_student": "无",
+      "last_score": "无",
+      "last_vol_seq": null
+    },
+    {
+      "plan_id": "P08",
+      "min_score": "无",
+      "last_student": "无",
+      "last_score": "无",
+      "last_vol_seq": null
+    }
+  ],
+  "expected_reasons": [
+    {
+      "student_id": "S05",
+      "reason_code": "PLAN_FULL"
+    }
+  ]
+}

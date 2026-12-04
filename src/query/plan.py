@@ -1,10 +1,10 @@
-"""计划维度查询（4 号：黎俊彤）。
+"""计划维度查询（4 号）。
 
 职责：按高中/计划查录取名单与余额（docs/09 第 3 节 4 号第二行）。
 入参：run_id、plan_id、page（从 1 开始）、size（每页条数，1—500）
 出参：dict
-      {"plan_id","quota","quota_total","admitted_count","remaining","min_score",
-       "last_admitted","items","page","size","total","total_pages"}
+      {"plan_id","quota","carry_in","carry_out","quota_total","admitted_count","remaining",
+       "min_score","last_admitted","items","page","size","total","total_pages"}
 
 口径硬约束（R30/R31/R32，写错会被 1 号与 5 号打回）：
 - min_score = 该计划已录考生总分的最小值；
@@ -21,9 +21,11 @@ import sqlite3
 try:
     from src.query import open_cursor, use_mock
     from src.query import mockdata as _mock
+    from src.query.perf import CARRY_NOTE_PATTERN
 except ImportError:
     from query import open_cursor, use_mock
     from query import mockdata as _mock
+    from query.perf import CARRY_NOTE_PATTERN
 
 
 MAX_PAGE_SIZE = 500
@@ -48,6 +50,7 @@ def get_plan_admissions(run_id: str, plan_id: str, page: int = 1, size: int = 10
             return _empty_plan(plan_id, page, size, exists=False)
 
         carry_in = _carry_in(cur, run_id, plan_id)
+        carry_out = _carry_out(cur, run_id, plan_id)
 
         agg = cur.execute(
             "SELECT COUNT(*) AS cnt, MIN(score) AS min_score, MAX(score) AS max_score "
@@ -80,6 +83,7 @@ def get_plan_admissions(run_id: str, plan_id: str, page: int = 1, size: int = 10
         "control_line": p["control_line"],
         "quota": quota,
         "carry_in": carry_in,
+        "carry_out": carry_out,
         "quota_total": quota_total,
         "admitted_count": admitted,
         "remaining": int(remaining),
@@ -121,12 +125,33 @@ def _carry_in(cur: sqlite3.Cursor, run_id: str, plan_id: str) -> int:
         return 0
 
 
+def _carry_out(cur: sqlite3.Cursor, run_id: str, plan_id: str) -> int:
+    """该计划转给下一批的名额。
+
+    契约 carry_log 只有 to_plan_id（转入方）与 from_batch（转出批次），没有
+    from_plan_id；转出来源写在 source_note 里（3 号 quota.py 固定格式 “P01:3, P04:1”），
+    所以这里按该格式筛出属于本计划的条目。解析不出的就按 0，核对差异由
+    report.conservation 单列 carry_out_unparsed，不在这里猜。
+    """
+    try:
+        rows = cur.execute(
+            "SELECT source_note FROM carry_log WHERE run_id = ?", (run_id,)).fetchall()
+    except sqlite3.Error:
+        return 0
+    total = 0
+    for r in rows:
+        for pid, num in CARRY_NOTE_PATTERN.findall(r["source_note"] or ""):
+            if pid == plan_id:
+                total += int(num)
+    return total
+
+
 def _empty_plan(plan_id: str, page: int, size: int, exists: bool = False) -> dict:
     """计划不存在时的稳定返回，6 号据此返回 404。"""
     return {
         "plan_id": plan_id, "exists": exists, "school": None, "batch": None,
         "category": None, "control_line": None, "quota": None, "carry_in": 0,
-        "quota_total": None, "admitted_count": 0, "remaining": None,
+        "carry_out": 0, "quota_total": None, "admitted_count": 0, "remaining": None,
         "min_score": None, "max_score": None, "last_admitted": None,
         "items": [], "page": page, "size": size, "total": 0, "total_pages": 1,
     }
@@ -160,6 +185,7 @@ def _mock_plan_admissions(run_id: str, plan_id: str, page: int, size: int) -> di
         "control_line": p["control_line"],
         "quota": quota,
         "carry_in": 0,
+        "carry_out": 0,
         "quota_total": quota_total,
         "admitted_count": admitted,
         "remaining": int(p["remaining"]),

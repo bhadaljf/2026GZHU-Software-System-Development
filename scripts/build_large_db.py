@@ -13,7 +13,7 @@
     4) generate("large") 生成 15 万数据（内存）
     5) validate          入库前静态校验，有 error 直接终止
     6) write_dataset     分批 executemany 写入
-    7) index_engine.sql  引擎与查询索引（2 号）
+    7)     7) stage2_query_indexes.sql  引擎·查询索引 + plan_summary（2 号，文件内 9 条索引）
     8) stage2_query_indexes.sql 查询统计索引与 plan_summary（4 号）
 """
 from __future__ import annotations

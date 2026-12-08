@@ -157,7 +157,10 @@ def validate(dataset: Dataset) -> List[Issue]:
             ))
 
     # ==========7.6 W3-12 计划总量对应录取率（warning，不阻止入库）==========
-    if dataset.students:
+    # 只对 large 档生效：56%—60% 是 large 生成器的设计目标（W3-02 按 60% 反推总量）；
+    # small 是 W1 手工切分的对账基线（16 考生 / 90 名额 = 562.5%），本就不该用该区间衡量。
+    scale = (getattr(dataset, "data_version", "") or "").split("-")[0].lower()
+    if scale == "large" and dataset.students:
         total_plan = sum(p.quota for p in dataset.plans)  # 全批次计划合计，一个名额对应一个录取
         ratio = total_plan / len(dataset.students)  # 计划覆盖率≈理论上限录取率
         low, high = ADMIT_RATIO_RANGE

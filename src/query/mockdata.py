@@ -50,6 +50,11 @@ PLANS = [
      "category": "unified", "quota": 2, "control_line": 492, "remaining": 2},
 ]
 
+# 名额分配子计划（第二批，plan_id + 初中 -> 名额；R22 以“高中—初中”为名额单位）
+QUOTA_PLAN = [
+    {"plan_id": "P-C2", "junior_school_id": "M02", "quota": 1},
+]
+
 # 志愿（year, student_id, batch, seq, plan_id）
 VOLUNTEERS = [
     {"year": 2026, "student_id": "S01", "batch": 3, "seq": 1, "plan_id": "P-A3"},

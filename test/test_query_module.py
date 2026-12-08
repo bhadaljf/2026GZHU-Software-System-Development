@@ -55,6 +55,7 @@ from src.query.reasons import (  # noqa: E402
 )
 from src.query.stats import (  # noqa: E402
     get_batch_stats,
+    get_quota_allocations,
     get_score_distribution,
     get_school_stats,
 )
@@ -323,6 +324,22 @@ class MockTests(unittest.TestCase):
         self.assertEqual(r["conservation"]["checked"], 6)
         self.assertTrue(r["notes"])
 
+    def test_11_名额分配按高中初中看使用情况(self):
+        r = get_quota_allocations("RUN-MOCK", mock=True)
+        self.assertEqual(r["source"], "mock")
+        self.assertEqual(len(r["items"]), 1)
+        item = r["items"][0]
+        self.assertEqual(item["plan_id"], "P-C2")
+        self.assertEqual(item["junior_school_id"], "M02")
+        self.assertEqual(item["quota"], 1)
+        self.assertEqual(item["admitted_count"], 1)
+        self.assertEqual(item["remaining"], 0)
+        self.assertEqual(r["summary"]["admitted_count"], 1)
+        # 按没有名额的初中过滤 -> 空条目，汇总为 0
+        empty = get_quota_allocations("RUN-MOCK", junior_id="M01", mock=True)
+        self.assertEqual(empty["items"], [])
+        self.assertEqual(empty["summary"]["quota"], 0)
+
 
 # ================================================================ B. 真实库分支
 
@@ -499,6 +516,25 @@ class DbStatsTests(_DbCase):
         self.assertEqual(r["overall"]["unadmitted_students"], 2)
         self.assertEqual(r["run"]["data_version"], "small-v1")
         self.assertEqual(len(r["by_school"]), 3)
+
+    def test_29_名额到校按初中统计录取与余额(self):
+        r = self.q(get_quota_allocations, RUN)
+        self.assertEqual(r["source"], "online")
+        self.assertEqual(len(r["items"]), 1)
+        item = r["items"][0]
+        self.assertEqual(item["plan_id"], "P-C2")
+        self.assertEqual(item["junior_school_id"], "M02")
+        self.assertEqual(item["high_school_id"], "H01")
+        self.assertEqual(item["quota"], 1)
+        self.assertEqual(item["admitted_count"], 1)
+        self.assertEqual(item["remaining"], 0)
+        self.assertEqual(r["summary"]["quota"], 1)
+        self.assertEqual(r["summary"]["admitted_count"], 1)
+        # 按高中 / 初中过滤
+        by_school = self.q(get_quota_allocations, RUN, school_id="H01")
+        self.assertEqual(len(by_school["items"]), 1)
+        by_junior = self.q(get_quota_allocations, RUN, junior_id="M01")
+        self.assertEqual(by_junior["items"], [])
 
 
 # ================================================================ C. 汇总表与索引

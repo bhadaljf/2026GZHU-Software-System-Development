@@ -46,7 +46,8 @@ def run(db: str | None = None, run_id: str | None = None, export: bool = False,
         mock: bool | None = None) -> int:
     from src.query.plan import get_plan_admissions
     from src.query.reasons import all_reasons, describe
-    from src.query.stats import get_batch_stats, get_score_distribution, get_school_stats
+    from src.query.stats import (get_batch_stats, get_quota_allocations,
+                                 get_score_distribution, get_school_stats)
     from src.query.student import get_student_result
     from src.report.report import build_stats_report
 
@@ -147,6 +148,7 @@ def run(db: str | None = None, run_id: str | None = None, export: bool = False,
     for sid in ("H01", "H02", "H03", "H99"):
         _dump(f"学校 {sid} 统计", get_school_stats(run_id, sid, **kwargs))
     _dump("第 3 批分数分布", get_score_distribution(run_id, 3, **kwargs))
+    _dump("名额分配（高中—初中）", get_quota_allocations(run_id, **kwargs))
 
     # 5 原因码
     _dump("原因码", all_reasons())

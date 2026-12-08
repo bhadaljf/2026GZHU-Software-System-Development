@@ -139,6 +139,111 @@ def get_score_distribution(run_id: str, batch: int, bucket_size: int = 10,
     }
 
 
+# ---------------------------------------------------------------- 名额分配（第二批，高中—初中）
+
+def get_quota_allocations(run_id: str, school_id: str | None = None,
+                          junior_id: str | None = None, *, conn=None,
+                          mock=None) -> dict:
+    """第二批名额到校使用情况（R22：名额单位＝高中—初中；R23：到校隔离）。
+
+    入参：run_id；可选 `school_id`（按高中过滤）、`junior_id`（按初中过滤）。
+    出参：`items` 逐条 “计划 × 初中” 的配额、已录、余额；`summary` 合计。
+    只读写结果与子计划表，不推算投档规则；越校竞争的录取不记进本初中文额。
+    """
+    if use_mock(mock):
+        items = _mock_quota_items(school_id, junior_id)
+        source = "mock"
+    else:
+        with open_cursor(conn) as cur:
+            items, source = _db_quota_items(cur, run_id, school_id, junior_id)
+
+    total_quota = sum(i["quota"] for i in items)
+    total_admitted = sum(i["admitted_count"] for i in items)
+    return {
+        "run_id": run_id,
+        "source": source,
+        "school_id": school_id,
+        "junior_school_id": junior_id,
+        "items": items,
+        "summary": {
+            "quota": total_quota,
+            "admitted_count": total_admitted,
+            "remaining": max(total_quota - total_admitted, 0),
+        },
+    }
+
+
+def _db_quota_items(cur: sqlite3.Cursor, run_id: str, school_id: str | None,
+                    junior_id: str | None):
+    where, args = [], [run_id]
+    if school_id is not None:
+        where.append("p.high_school_id = ?"); args.append(school_id)
+    if junior_id is not None:
+        where.append("q.junior_school_id = ?"); args.append(junior_id)
+    sql = (
+        "SELECT q.plan_id, p.high_school_id, h.name AS school, "
+        "       q.junior_school_id, m.name AS junior_school, q.quota, "
+        "       (SELECT COUNT(*) FROM admit_result r "
+        "         JOIN student s ON s.student_id = r.student_id "
+        "         WHERE r.run_id = ? AND r.plan_id = q.plan_id "
+        "           AND s.junior_school_id = q.junior_school_id) AS admitted "
+        "FROM quota_plan q "
+        "JOIN plan p ON p.plan_id = q.plan_id "
+        "LEFT JOIN high_school h ON h.school_id = p.high_school_id "
+        "LEFT JOIN middle_school m ON m.school_id = q.junior_school_id"
+    )
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY q.plan_id, q.junior_school_id"
+    rows = cur.execute(sql, args).fetchall()
+    items = []
+    for r in rows:
+        quota = int(r["quota"] or 0)
+        admitted = int(r["admitted"] or 0)
+        items.append({
+            "plan_id": r["plan_id"],
+            "high_school_id": r["high_school_id"],
+            "school": r["school"],
+            "junior_school_id": r["junior_school_id"],
+            "junior_school": r["junior_school"],
+            "quota": quota,
+            "admitted_count": admitted,
+            "remaining": max(quota - admitted, 0),
+        })
+    return items, "online"
+
+
+def _mock_quota_items(school_id: str | None, junior_id: str | None) -> list[dict]:
+    items = []
+    for q in _mock.QUOTA_PLAN:
+        p = _mock.plan(q["plan_id"])
+        if p is None:
+            continue
+        if school_id is not None and p["high_school_id"] != school_id:
+            continue
+        if junior_id is not None and q["junior_school_id"] != junior_id:
+            continue
+        school = _mock.school_of_plan(q["plan_id"])
+        admitted = sum(
+            1 for r in _mock.RESULTS
+            if r["plan_id"] == q["plan_id"]
+            and (_mock.student(r["student_id"]) or {}).get("junior_school_id")
+            == q["junior_school_id"]
+        )
+        quota = int(q["quota"])
+        items.append({
+            "plan_id": q["plan_id"],
+            "high_school_id": p["high_school_id"],
+            "school": school["name"] if school else None,
+            "junior_school_id": q["junior_school_id"],
+            "junior_school": _mock.junior_name(q["junior_school_id"]),
+            "quota": quota,
+            "admitted_count": admitted,
+            "remaining": max(quota - admitted, 0),
+        })
+    return items
+
+
 # ---------------------------------------------------------------- 内部实现
 
 def _plan_items(cur: sqlite3.Cursor, run_id: str, batch: int | None = None,

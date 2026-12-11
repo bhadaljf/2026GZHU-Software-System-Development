@@ -5,6 +5,7 @@
 - 计划：exists/school/batch/category/control_line/carry_in/quota_total/max_score/total_pages；
 - 批次统计：completion_rate/completion_rate_text/unadmitted_students/plans[]；
 - 学校统计：school/overall/by_batch/by_category/plans[] 嵌套；
+- 名额分配：items[]（计划 × 初中）与 summary 合计；
 - 分布：bucket_size/buckets[].low/high/lines。
 
 开关：环境变量 ``API_MOCK=1``；默认关闭，真实模式不会回退到本模块。
@@ -22,6 +23,22 @@ MOCK = os.getenv("API_MOCK", "0") == "1"
 
 RUN_BEFORE = "RUN20261121-01"
 RUN_AFTER = "RUN20261121-02"
+# 5 号 c04/c05 案例预设；不写入 run 表，只供案例对比页按 run_id 取考生结果。
+RUN_C04_BEFORE = "RUN20261211-C04A"
+RUN_C04_AFTER = "RUN20261211-C04B"
+RUN_C05 = "RUN20261211-C05"
+# 案例预设 -> (调整前 run, 调整后 run)；c05 是单 run 全批次滑档，左右取同一 run。
+CASE_RUNS = {
+    "mock-s01": (RUN_BEFORE, RUN_AFTER),
+    "c04": (RUN_C04_BEFORE, RUN_C04_AFTER),
+    "c05": (RUN_C05, RUN_C05),
+}
+# 5 号 c04/c05 里 S03 的分数/同分序号与常规 mock 不同（案例固定 620 / 4）。
+CASE_STUDENT_OVERRIDES = {
+    RUN_C04_BEFORE: {"S03": (620, 4)},
+    RUN_C04_AFTER: {"S03": (620, 4)},
+    RUN_C05: {"S03": (620, 4)},
+}
 
 REASONS = [
     {"code": "R01", "text": "未达计划控制线或最低控制线", "batches": [1, 2, 3, 4]},
@@ -47,6 +64,7 @@ SCHOOLS = {
     "H01": {"school_id": "H01", "name": "A 校", "recruit_batch": 3},
     "H02": {"school_id": "H02", "name": "B 校", "recruit_batch": 3},
     "H03": {"school_id": "H03", "name": "C 校", "recruit_batch": 4},
+    "H04": {"school_id": "H04", "name": "D 校", "recruit_batch": 4},
 }
 
 STUDENTS = {
@@ -74,6 +92,23 @@ PLANS = {
              "quota": 2, "control_line": 492, "remaining": 2},
     "P-LARGE": {"plan_id": "P-LARGE", "school_id": "H03", "batch": 3, "category": "unified",
                 "quota": 120, "control_line": 492, "remaining": 0, "demo": True},
+    # 5 号 c04/c05 案例用计划；demo=True 不进入批次/学校统计，只供案例对比页查询。
+    "P01": {"plan_id": "P01", "school_id": "H01", "batch": 1, "category": "self_recruit",
+            "quota": 4, "control_line": 500, "remaining": 0, "demo": True},
+    "P02": {"plan_id": "P02", "school_id": "H01", "batch": 2, "category": "quota",
+            "quota": 10, "control_line": 492, "remaining": 0, "demo": True},
+    "P03": {"plan_id": "P03", "school_id": "H01", "batch": 3, "category": "unified",
+            "quota": 1, "control_line": 492, "remaining": 0, "demo": True},
+    "P04": {"plan_id": "P04", "school_id": "H02", "batch": 1, "category": "self_recruit",
+            "quota": 2, "control_line": 520, "remaining": 0, "demo": True},
+    "P05": {"plan_id": "P05", "school_id": "H02", "batch": 2, "category": "quota",
+            "quota": 8, "control_line": 492, "remaining": 0, "demo": True},
+    "P06": {"plan_id": "P06", "school_id": "H02", "batch": 3, "category": "unified",
+            "quota": 1, "control_line": 492, "remaining": 0, "demo": True},
+    "P07": {"plan_id": "P07", "school_id": "H03", "batch": 4, "category": "unified",
+            "quota": 1, "control_line": 492, "remaining": 0, "demo": True},
+    "P08": {"plan_id": "P08", "school_id": "H04", "batch": 4, "category": "unified",
+            "quota": 1, "control_line": 492, "remaining": 0, "demo": True},
 }
 
 # run_id -> 录取结果；字段与 admit_result 一致（用于 mock 查询/导出）。
@@ -98,7 +133,18 @@ RESULTS = {
         {"batch": 3, "plan_id": "P-B3", "student_id": "S06", "score": 715, "tie_seq": 3,
          "volunteer_no": 1, "admit_order": 1},
     ],
+    RUN_C04_BEFORE: [],
+    RUN_C04_AFTER: [
+        {"batch": 2, "plan_id": "P05", "student_id": "S03", "score": 620, "tie_seq": 4,
+         "volunteer_no": 1, "admit_order": 3},
+    ],
+    RUN_C05: [],
 }
+
+# 第二批名额到校子计划（plan_id + junior_school_id -> 名额；R22 以“高中—初中”为名额单位）
+QUOTA_PLAN = [
+    {"plan_id": "P-C2", "junior_school_id": "M02", "quota": 1},
+]
 
 # 志愿：student_id -> run_id -> [(batch, seq, plan_id, status, reason_code)]
 VOLUNTEERS = {
@@ -121,6 +167,23 @@ VOLUNTEERS = {
     "S03": {
         RUN_BEFORE: [(2, 1, "P-C2", "admitted", None), (3, 1, "P-A3", "skipped", "R04")],
         RUN_AFTER: [(2, 1, "P-C2", "admitted", None), (3, 1, "P-A3", "skipped", "R04")],
+        RUN_C04_BEFORE: [
+            (2, 1, "P02", "skipped", "R02"),
+            (2, 2, "P05", "skipped", "R02"),
+        ],
+        RUN_C04_AFTER: [
+            (2, 1, "P05", "admitted", None),
+            (2, 2, "P02", "pending", None),
+        ],
+        RUN_C05: [
+            (1, 1, "P01", "skipped", "R03"),
+            (2, 1, "P05", "skipped", "R02"),
+            (2, 2, "P02", "skipped", "R02"),
+            (3, 1, "P03", "skipped", "R02"),
+            (3, 2, "P06", "skipped", "R02"),
+            (4, 1, "P07", "skipped", "R02"),
+            (4, 2, "P08", "skipped", "R02"),
+        ],
     },
     "S04": {
         RUN_BEFORE: [(3, 1, "P-B3", "skipped", "R02"), (3, 2, "P-G3", "skipped", "R01")],
@@ -247,6 +310,16 @@ def _plan_items(batch: int | None = None, school_id: str | None = None,
     return sorted(items, key=lambda i: (i["batch"], i["plan_id"]))
 
 
+def list_runs() -> list[dict]:
+    """mock 下固定两条案例运行，供页面“已有运行”下拉使用。"""
+    return [
+        {"run_id": RUN_BEFORE, "year": 2026, "data_version": "small-v1",
+         "operator": "6号", "created_at": "2026-11-21T10:00:00"},
+        {"run_id": RUN_AFTER, "year": 2026, "data_version": "small-v1",
+         "operator": "6号", "created_at": "2026-11-21T10:05:00"},
+    ]
+
+
 def create_run(year: int, scale: str) -> dict:
     """mock 下固定返回调整前的 run_id，保证页面刷新后仍能演示。"""
     return {"run_id": RUN_BEFORE}
@@ -308,6 +381,10 @@ def student_result(student_id: str, run_id: str) -> dict:
                 break
 
     school = _school_of(res["plan_id"]) if res else None
+    score, tie_seq = base["score"], base["tie_seq"]
+    override = CASE_STUDENT_OVERRIDES.get(run_id, {}).get(student_id)
+    if override:
+        score, tie_seq = override
     return {
         "run_id": run_id,
         "student_id": student_id,
@@ -315,8 +392,8 @@ def student_result(student_id: str, run_id: str) -> dict:
         "name": base["name"],
         "junior_school_id": base["junior_school_id"],
         "junior_school": JUNIOR_SCHOOLS.get(base["junior_school_id"]),
-        "score": base["score"],
-        "tie_seq": base["tie_seq"],
+        "score": score,
+        "tie_seq": tie_seq,
         "admitted": res is not None,
         "batch": res["batch"] if res else None,
         "plan_id": res["plan_id"] if res else None,
@@ -326,6 +403,25 @@ def student_result(student_id: str, run_id: str) -> dict:
         "reason_code": top_reason,
         "reason_text": _reason_text(top_reason),
         "volunteers": volunteers,
+    }
+
+
+def case_compare(case_id: str, student_id: str) -> dict:
+    """案例预设前后对照（5 号 c04/c05 的页面演示数据）。
+
+    真实库的 volunteer 表没有 run_id，同一库只能存一套志愿；因此 c04/c05
+    的“调整前/调整后”用本模块的固定夹具展示，不写入业务表。
+    """
+    runs = CASE_RUNS.get(case_id)
+    if runs is None:
+        return {"exists": False}
+    before_run, after_run = runs
+    return {
+        "case_id": case_id,
+        "student_id": student_id,
+        "exists": True,
+        "before": student_result(student_id, before_run),
+        "after": student_result(student_id, after_run),
     }
 
 
@@ -378,6 +474,55 @@ def batch_stats(batch: int, run_id: str) -> dict:
         for i in items
     ]
     return out
+
+
+def quota_allocations(run_id: str, school_id: str | None = None,
+                      junior_id: str | None = None) -> dict:
+    """第二批名额到校使用情况；字段与 4 号 get_quota_allocations 对齐。"""
+    school_id = school_id or None
+    junior_id = junior_id or None
+    items = []
+    for q in QUOTA_PLAN:
+        p = PLANS.get(q["plan_id"])
+        if p is None:
+            continue
+        if school_id is not None and p["school_id"] != school_id:
+            continue
+        if junior_id is not None and q["junior_school_id"] != junior_id:
+            continue
+        admitted = sum(
+            1 for r in RESULTS.get(run_id, RESULTS[RUN_BEFORE])
+            if r["plan_id"] == q["plan_id"]
+            and (STUDENTS.get(r["student_id"]) or {}).get("junior_school_id")
+            == q["junior_school_id"]
+        )
+        quota = int(q["quota"])
+        school = SCHOOLS.get(p["school_id"]) or {}
+        items.append({
+            "plan_id": q["plan_id"],
+            "high_school_id": p["school_id"],
+            "school": school.get("name"),
+            "junior_school_id": q["junior_school_id"],
+            "junior_school": JUNIOR_SCHOOLS.get(q["junior_school_id"]),
+            "quota": quota,
+            "admitted_count": admitted,
+            "remaining": max(quota - admitted, 0),
+        })
+
+    total_quota = sum(i["quota"] for i in items)
+    total_admitted = sum(i["admitted_count"] for i in items)
+    return {
+        "run_id": run_id,
+        "source": "mock",
+        "school_id": school_id,
+        "junior_school_id": junior_id,
+        "items": items,
+        "summary": {
+            "quota": total_quota,
+            "admitted_count": total_admitted,
+            "remaining": max(total_quota - total_admitted, 0),
+        },
+    }
 
 
 def school_stats(school_id: str, run_id: str) -> dict:

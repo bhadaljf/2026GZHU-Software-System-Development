@@ -1,0 +1,336 @@
+{
+  "case_id": "c05",
+  "params": {
+    "L": 492,
+    "G1": 712,
+    "delta": 40
+  },
+  "expected_admissions": [
+    {
+      "student_id": "S00",
+      "plan_id": "P01",
+      "batch": 1,
+      "vol_seq": 1,
+      "admit_order": 1
+    },
+    {
+      "student_id": "S01",
+      "plan_id": "P01",
+      "batch": 1,
+      "vol_seq": 1,
+      "admit_order": 2
+    },
+    {
+      "student_id": "T01",
+      "plan_id": "P01",
+      "batch": 1,
+      "vol_seq": 1,
+      "admit_order": 3
+    },
+    {
+      "student_id": "T02",
+      "plan_id": "P01",
+      "batch": 1,
+      "vol_seq": 1,
+      "admit_order": 4
+    },
+    {
+      "student_id": "S08",
+      "plan_id": "P04",
+      "batch": 1,
+      "vol_seq": 1,
+      "admit_order": 1
+    },
+    {
+      "student_id": "S09",
+      "plan_id": "P04",
+      "batch": 1,
+      "vol_seq": 1,
+      "admit_order": 2
+    },
+    {
+      "student_id": "S02",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 1
+    },
+    {
+      "student_id": "T03",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 2
+    },
+    {
+      "student_id": "T04",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 3
+    },
+    {
+      "student_id": "S10",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 4
+    },
+    {
+      "student_id": "T05",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 5
+    },
+    {
+      "student_id": "T06",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 6
+    },
+    {
+      "student_id": "S04",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 7
+    },
+    {
+      "student_id": "S12",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 8
+    },
+    {
+      "student_id": "S06",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 9
+    },
+    {
+      "student_id": "S14",
+      "plan_id": "P02",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 10
+    },
+    {
+      "student_id": "T07",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 1
+    },
+    {
+      "student_id": "T08",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 2
+    },
+    {
+      "student_id": "T09",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 3
+    },
+    {
+      "student_id": "T12",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 4
+    },
+    {
+      "student_id": "T13",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 5
+    },
+    {
+      "student_id": "T10",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 6
+    },
+    {
+      "student_id": "T11",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 7
+    },
+    {
+      "student_id": "T14",
+      "plan_id": "P05",
+      "batch": 2,
+      "vol_seq": 1,
+      "admit_order": 8
+    },
+    {
+      "student_id": "T15",
+      "plan_id": "P03",
+      "batch": 3,
+      "vol_seq": 1,
+      "admit_order": 1
+    },
+    {
+      "student_id": "T16",
+      "plan_id": "P06",
+      "batch": 3,
+      "vol_seq": 1,
+      "admit_order": 1
+    },
+    {
+      "student_id": "T17",
+      "plan_id": "P07",
+      "batch": 4,
+      "vol_seq": 1,
+      "admit_order": 1
+    },
+    {
+      "student_id": "T18",
+      "plan_id": "P08",
+      "batch": 4,
+      "vol_seq": 1,
+      "admit_order": 1
+    }
+  ],
+  "expected_balances": [
+    {
+      "plan_id": "P01",
+      "initial": 4,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 4,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P02",
+      "initial": 10,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 10,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P03",
+      "initial": 1,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 1,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P04",
+      "initial": 2,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 2,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P05",
+      "initial": 8,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 8,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P06",
+      "initial": 1,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 1,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P07",
+      "initial": 1,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 1,
+      "remaining": 0
+    },
+    {
+      "plan_id": "P08",
+      "initial": 1,
+      "carry_in": 0,
+      "carry_out": 0,
+      "admitted": 1,
+      "remaining": 0
+    }
+  ],
+  "expected_stats": [
+    {
+      "plan_id": "P01",
+      "min_score": 640,
+      "last_student": "T02",
+      "last_score": 640,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P02",
+      "min_score": 520,
+      "last_student": "S14",
+      "last_score": 520,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P03",
+      "min_score": 660,
+      "last_student": "T15",
+      "last_score": 660,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P04",
+      "min_score": 665,
+      "last_student": "S09",
+      "last_score": 665,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P05",
+      "min_score": 620,
+      "last_student": "T14",
+      "last_score": 630,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P06",
+      "min_score": 670,
+      "last_student": "T16",
+      "last_score": 670,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P07",
+      "min_score": 680,
+      "last_student": "T17",
+      "last_score": 680,
+      "last_vol_seq": 1
+    },
+    {
+      "plan_id": "P08",
+      "min_score": 690,
+      "last_student": "T18",
+      "last_score": 690,
+      "last_vol_seq": 1
+    }
+  ],
+  "expected_reasons": [
+    {
+      "student_id": "S03",
+      "reason_code": "PLAN_FULL"
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import argparse
 import json
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +19,51 @@ if str(ROOT) not in sys.path:
 from src.config import load_rules
 from src.engine.runner import run_all
 from src.gen_data import load_dataset
-from src.types import Dataset, Volunteer
+from src.types import Dataset, Plan, SelfRecruitEligibility, Student, Volunteer
 from src.validate import validate
 
 CASES_DIR = ROOT / "test" / "cases_mhp"
 DATA_DIR = ROOT / "data" / "small"
-CASE_ORDER = ["c01", "c02", "c03"]
+CASE_ORDER = ["c01", "c02", "c03", "c04", "c05"]
+
+# 测试专用扩展：c04 增加 4 名 M02 考生；c05 增加 18 名高分竞争者。
+CASE_EXTRA_STUDENTS: dict[str, list[tuple[str, str, int, int]]] = {
+    "c04": [
+        ("T01", "M02", 640, 101),
+        ("T02", "M02", 635, 102),
+        ("T03", "M02", 630, 103),
+        ("T04", "M02", 625, 104),
+    ],
+    "c05": [
+        ("T01", "M01", 650, 201),
+        ("T02", "M01", 640, 202),
+        ("T03", "M02", 640, 203),
+        ("T04", "M02", 635, 204),
+        ("T05", "M02", 630, 205),
+        ("T06", "M02", 625, 206),
+        ("T07", "M01", 660, 207),
+        ("T08", "M01", 650, 208),
+        ("T09", "M01", 640, 209),
+        ("T10", "M01", 630, 210),
+        ("T11", "M01", 620, 211),
+        ("T12", "M02", 650, 212),
+        ("T13", "M02", 640, 213),
+        ("T14", "M02", 630, 214),
+        ("T15", "M01", 660, 215),
+        ("T16", "M02", 670, 216),
+        ("T17", "M01", 680, 217),
+        ("T18", "M02", 690, 218),
+    ],
+}
+
+# c05 的容量变体：只缩小第三、四批统招计划；其余计划保持 2 号原名额。
+CASE_PLAN_QUOTAS: dict[str, dict[str, int]] = {
+    "c05": {"P03": 1, "P06": 1, "P07": 1, "P08": 1},
+}
+
+CASE_ELIGIBILITY: dict[str, list[tuple[str, str, int]]] = {
+    "c05": [("T01", "H01", 3), ("T02", "H01", 4)],
+}
 
 # 2 号 seed_small.sql 只录入了 8 条“典型志愿”，不足以覆盖 3 个核心场景。
 # 用例只覆盖志愿表；学生分数、学校、计划、名额子计划、资格仍来自真实数据。
@@ -58,10 +97,89 @@ CASE_VOLUNTEERS: dict[str, list[tuple[str, int, int, str]]] = {
         ("S10", 3, 1, "P03"),
         ("S11", 3, 1, "P06"),
     ],
+    "c04": [
+        ("S01", 2, 1, "P05"),
+        ("S09", 2, 1, "P05"),
+        ("S11", 2, 1, "P05"),
+        ("S03", 2, 1, "P02"),
+        ("S03", 2, 2, "P05"),
+        ("T01", 2, 1, "P02"),
+        ("T02", 2, 1, "P02"),
+        ("T03", 2, 1, "P02"),
+        ("T04", 2, 1, "P02"),
+    ],
+    "c05": [
+        ("S00", 1, 1, "P01"),
+        ("S01", 1, 1, "P01"),
+        ("T01", 1, 1, "P01"),
+        ("T02", 1, 1, "P01"),
+        ("S08", 1, 1, "P04"),
+        ("S09", 1, 1, "P04"),
+        ("S02", 2, 1, "P02"),
+        ("S10", 2, 1, "P02"),
+        ("S04", 2, 1, "P02"),
+        ("S12", 2, 1, "P02"),
+        ("S06", 2, 1, "P02"),
+        ("S14", 2, 1, "P02"),
+        ("T03", 2, 1, "P02"),
+        ("T04", 2, 1, "P02"),
+        ("T05", 2, 1, "P02"),
+        ("T06", 2, 1, "P02"),
+        ("T07", 2, 1, "P05"),
+        ("T08", 2, 1, "P05"),
+        ("T09", 2, 1, "P05"),
+        ("T10", 2, 1, "P05"),
+        ("T11", 2, 1, "P05"),
+        ("T12", 2, 1, "P05"),
+        ("T13", 2, 1, "P05"),
+        ("T14", 2, 1, "P05"),
+        ("T15", 3, 1, "P03"),
+        ("T16", 3, 1, "P06"),
+        ("T17", 4, 1, "P07"),
+        ("T18", 4, 1, "P08"),
+        ("S03", 1, 1, "P01"),
+        ("S03", 2, 1, "P05"),
+        ("S03", 2, 2, "P02"),
+        ("S03", 3, 1, "P03"),
+        ("S03", 3, 2, "P06"),
+        ("S03", 4, 1, "P07"),
+        ("S03", 4, 2, "P08"),
+    ],
 }
 
 
 def apply_case_volunteers(dataset: Dataset, case_id: str) -> Dataset:
+    students = list(dataset.students)
+    for sid, junior, score, tie_seq in CASE_EXTRA_STUDENTS.get(case_id, []):
+        students.append(
+            Student(
+                student_id=sid,
+                name=sid,
+                junior_school_id=junior,
+                score=score,
+                tie_seq=tie_seq,
+            )
+        )
+
+    quotas = CASE_PLAN_QUOTAS.get(case_id, {})
+    plans: list[Plan] = []
+    for plan in dataset.plans:
+        if plan.plan_id in quotas:
+            plans.append(replace(plan, quota=quotas[plan.plan_id], remaining=quotas[plan.plan_id]))
+        else:
+            plans.append(plan)
+
+    eligibility = list(dataset.self_recruit_eligibilities)
+    for sid, high_school_id, rank in CASE_ELIGIBILITY.get(case_id, []):
+        eligibility.append(
+            SelfRecruitEligibility(
+                student_id=sid,
+                high_school_id=high_school_id,
+                status="ok",
+                rank=rank,
+            )
+        )
+
     volunteers = [
         Volunteer(year=2026, student_id=sid, batch=batch, seq=seq, plan_id=plan_id)
         for sid, batch, seq, plan_id in CASE_VOLUNTEERS[case_id]
@@ -69,10 +187,10 @@ def apply_case_volunteers(dataset: Dataset, case_id: str) -> Dataset:
     return Dataset(
         middle_schools=dataset.middle_schools,
         high_schools=dataset.high_schools,
-        students=dataset.students,
-        plans=dataset.plans,
+        students=students,
+        plans=plans,
         quota_plans=dataset.quota_plans,
-        self_recruit_eligibilities=dataset.self_recruit_eligibilities,
+        self_recruit_eligibilities=eligibility,
         volunteers=volunteers,
         data_version=f"{dataset.data_version}-{case_id}",
         seed=dataset.seed,

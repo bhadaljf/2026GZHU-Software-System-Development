@@ -1,6 +1,6 @@
 # 部署说明
 
-负责人：6 号　状态：第二阶段联调版（2026-11-26）
+负责人：6 号　状态：第三阶段收尾版（2026-12-11）
 适用：Windows / macOS / Linux，单机演示。
 
 ## 1 环境要求
@@ -50,15 +50,49 @@ python -m uvicorn src.api.main:app --reload --port 8000
 - 数据库默认 `data/app.db`；可用 `SIM_DB` 或 `ZKS_DB` 指定其他路径（网关会让 4 号查询层指向同一个库）。
 - 数据库不存在时，“新建运行”会建库：`db/schema.sql`（主表）→ `db/schema_run.sql`（run）→ `db/schema_log.sql`（结果/日志/结转）。2 号 `store.init_db` 目前只执行主表，网关在 `src/api/main.py` 中补执行后两份 DDL；2 号修正 `init_db` 后可去掉这段兼容代码。
 - 真实模式不回退假数据：库未就绪返回 503，模块未就绪返回 501。
-- 当前 `/execute` 仍依赖 2 号 `load_dataset` 与 `write_results`：dev 上 `write_results` 还是 `NotImplementedError`，执行会返回 `501 依赖未就绪: src.store.write_results`。完整投档等 2 号 W2/3 号合入后再联调。
+- dev 已合入 2 号 `load_dataset`/`write_results` 与 3 号引擎，按第 4 节装载小数据集后，可在页面完成“新建运行 → 执行四批 → 查询/导出”整条链路。
 
 ## 4 数据装载
 
 目标：把 2 号 `Dataset` 写进 `data/app.db`，供 4 号查询。
 
 - 小数据集：2 号 `src.gen_data.generate("small", out_dir, seed)` 返回 `Dataset`，再 `src.store.write_dataset(conn, dataset)` 入库；`src.gen_data.save_dataset` / `load_dataset` 支持 `data/small/dataset.json` 序列化。
-- 15 万数据：2 号 `feature/2-data-large` 分支已实现 large 生成与 `load_dataset`，尚未合入 dev；合入后按 `config/rules.toml` 的 seed 重生成，不写入 Git。
-- 当前 dev 的 small 生成/入库可用 2 号 `test_w2.py` 验证（写入 `./test.db`）；`data/app.db` 的正式装载命令待 2 号提供后补到本节。
+- 当前 dev 可用 2 号自测脚本一键生成 small 库：
+
+  ```bash
+  python test_w2.py
+  ```
+
+  该脚本写入 `./test.db` 并生成 `data/small/dataset.json`。随后用该库启动真实模式：
+
+  ```bash
+  # Git Bash / macOS / Linux
+  SIM_DB=./test.db python -m uvicorn src.api.main:app --reload --port 8000
+  ```
+
+  ```powershell
+  # Windows PowerShell
+  $env:SIM_DB="./test.db"; python -m uvicorn src.api.main:app --reload --port 8000
+  ```
+
+- 15 万数据：2 号 large 生成与一键建库脚本 `scripts/build_large_db.py` 已合入 dev，按以下命令重建（不写入 Git）：
+
+  ```bash
+  python -m scripts.build_large_db --db data/app_large.db
+  ```
+
+  如果要在页面上验收 15 万录取结果，再执行：
+
+  ```bash
+  python -m scripts.run_large --db data/app_large.db
+  ```
+
+  该脚本会生成数据、建库、创建 run、执行四批并写入结果，输出 `run_id`；实测 15 万考生、123 万志愿，总耗时约 199 秒，录取 87132 人、日志 1230526 条。15 万计划名单 50/100 条分页约 3—6 ms，批次统计约 64 ms，学校统计约 8 ms。
+
+  也可以在页面新建 15 万运行后点“完整运行”：API 会在后台生成数据并投档，约 2—3 分钟，页面轮询进度；不想等时用上面的脚本预生成，再在“已有运行”下拉里选择。
+
+  4 号 `scripts/make_stress_db.py` 只造压测合成库，字段与业务数据不同，不能用于对账或演示。
+- `data/app.db` 的正式装载目前可先用 `test_w2.py` 生成的 `./test.db` 代替；2 号提供正式命令后本节再更新。
 
 ## 5 导出
 
@@ -72,13 +106,16 @@ python -m uvicorn src.api.main:app --reload --port 8000
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | `{ok, mode}` |
+| GET | `/api/runs` | 历史运行列表（页面“已有运行”下拉） |
 | POST | `/api/runs` | 新建运行；真实模式首次建库 |
-| POST | `/api/runs/{run_id}/execute` | 执行批次；当前真实模式 501（写入未实现） |
+| POST | `/api/runs/{run_id}/execute` | 执行批次；真实模式已可写入结果 |
 | GET | `/api/runs/{run_id}/progress` | 进度与余额 |
 | GET | `/api/students/{sid}/result` | 考生结果；`exists:false` → 404 |
+| GET | `/api/cases/{case_id}` | 案例预设前后对照（c04/c05/mock-s01，演示夹具） |
 | GET | `/api/plans/{pid}/admissions` | 计划名单；分页 |
 | GET | `/api/stats/batch/{batch}` | 批次统计 + `plans[]` |
 | GET | `/api/stats/school/{sid}` | 学校总体/分批/分类/计划 |
+| GET | `/api/stats/quota` | 第二批高中—初中名额使用；可按 `school_id`/`junior_id` 过滤 |
 | GET | `/api/distribution/{batch}` | 分数分布 + 参考线 |
 | GET | `/api/reasons` | 原因码 |
 | GET | `/api/export/admissions.csv` | 录取明细 CSV |
@@ -86,9 +123,9 @@ python -m uvicorn src.api.main:app --reload --port 8000
 
 ## 7 已知限制
 
-- 真实投档写入 `write_results` 未实现，`/execute` 501；mock 模式可完整演示页面。
-- 2 号 large 生成分支未合入 dev，15 万数据暂不能正式装载。
-- 4 号统计当前在线聚合 `admit_result`，15 万数据下需测响应时间，必要时补汇总表/索引。
+- 真实投档写入已合入 dev，小数据集可完整跑通；正式 `data/app.db` 的装载命令待 2 号提供。
+- 15 万库可用 `python -m scripts.build_large_db --db data/app_large.db` 一键重建；重建会覆盖旧库文件，执行前确认路径。
+- 4 号统计已优先读 `plan_summary`，无汇总表时回退在线聚合；15 万响应时间待建库后复测。
 - 结转流水只有计划级 `carry_in/quota_total`，完整 `carry_log` 展示待补端点。
 - 按初中 / 高中—批次查名单、基础数据管理界面、两例滑档案例仍需后续补齐（见 `docs/10`）。
 - SQLite 单文件、单机演示，无鉴权、无并发写入。

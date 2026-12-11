@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from importlib import import_module
 from pathlib import Path
 from typing import Optional
@@ -115,6 +116,55 @@ def _balances(run_id: str, batches: list[int]) -> list[dict]:
         return []
 
 
+def _run_large_job(run_id: str, batches: list[int], rules: dict,
+                   generate, validate, run_batches, write_results, connect) -> None:
+    """后台执行 15 万：生成数据 -> 校验 -> 投档 -> 写结果。
+
+    15 万数据按设计不落盘，页面不能再用 load_dataset；这里复用 2/3 号函数，
+    在一个后台线程里完成，页面轮询 /progress 即可。
+    """
+    conn = None
+    try:
+        seed = int((rules.get("data") or {}).get("seed") or 20261119)
+        dataset = generate("large", str(BASE / "data" / "large"), seed)
+        errors = [item for item in validate(dataset) if item.level == "error"]
+        if errors:
+            raise RuntimeError(f"15 万数据校验失败：{len(errors)} 条 error")
+        _PROGRESS[run_id] = {
+            "stage": "running", "done": 0, "total": len(batches),
+            "balances": [], "detail": "15 万数据已生成，投档中（约 2—3 分钟）",
+        }
+
+        conn = connect(str(DB_PATH))
+        out = run_batches(dataset, rules, run_id, batches)
+        write_results(
+            run_id,
+            out.results,
+            out.logs,
+            carry_logs=getattr(out, "carry_logs", None),
+            leftover=getattr(out, "leftover", None),
+            conn=conn,
+        )
+        conn.commit()
+        _PROGRESS[run_id] = {
+            "stage": "done", "done": len(batches), "total": len(batches),
+            "balances": _balances(run_id, batches),
+        }
+    except Exception as exc:  # 后台线程不能把异常抛给请求，写进进度供页面展示
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        _PROGRESS[run_id] = {
+            "stage": "error", "done": 0, "total": len(batches),
+            "balances": [], "detail": str(exc),
+        }
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(INTERFACE / "index.html")
@@ -123,6 +173,19 @@ def index() -> FileResponse:
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True, "mode": "mock" if mocks.MOCK else "real"}
+
+
+@app.get("/api/runs")
+def list_runs(year: Optional[int] = Query(None, description="按年度过滤")) -> list[dict]:
+    if mocks.MOCK:
+        return mocks.list_runs()
+    connect = _need("src.store", "connect")
+    list_fn = _need("src.run_meta", "list_runs")
+    conn = connect(str(DB_PATH))
+    try:
+        return list_fn(conn, year)
+    finally:
+        conn.close()
 
 
 @app.post("/api/runs")
@@ -149,6 +212,7 @@ def create_run(req: RunRequest) -> dict:
     try:
         ensure_run(conn)
         _ensure_sql(conn, BASE / "db" / "schema_log.sql")
+        _ensure_sql(conn, BASE / "db" / "stage2_query_indexes.sql")
         run_id = create(conn, req.year, rules, data_version, OPERATOR)
     finally:
         conn.close()
@@ -177,6 +241,25 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
             raise HTTPException(status_code=404, detail=f"运行不存在: {run_id}") from exc
 
         scale = "large" if str(run.get("data_version", "")).startswith("large") else "small"
+        if scale == "large":
+            current = _PROGRESS.get(run_id)
+            if current and current.get("stage") == "running":
+                raise HTTPException(status_code=409, detail="该运行正在执行，请稍候")
+            generate = _need("src.gen_data", "generate")
+            validate = _need("src.validate", "validate")
+            rules = load_rules()
+            _PROGRESS[run_id] = {
+                "stage": "running", "done": 0, "total": len(batches),
+                "balances": [], "detail": "正在生成 15 万数据（约 15 秒），随后投档约 2—3 分钟",
+            }
+            threading.Thread(
+                target=_run_large_job,
+                args=(run_id, batches, rules, generate, validate,
+                      run_batches, write_results, connect),
+                daemon=True,
+            ).start()
+            return {"run_id": run_id, "progress": _PROGRESS[run_id]}
+
         try:
             dataset = load_dataset(str(BASE / "data" / scale))
         except NotImplementedError as exc:
@@ -246,6 +329,18 @@ def student_result(sid: str, run_id: str = Query(..., description="运行编号"
     return data
 
 
+@app.get("/api/cases/{case_id}")
+def case_compare(
+    case_id: str,
+    student_id: str = Query(..., description="考生编号"),
+) -> dict:
+    """案例预设前后对照；数据来自 5 号 c04/c05 夹具，不写业务库。"""
+    data = mocks.case_compare(case_id, student_id)
+    if not data.get("exists", False):
+        raise HTTPException(status_code=404, detail=f"案例不存在: {case_id}")
+    return data
+
+
 @app.get("/api/plans/{pid}/admissions")
 def plan_admissions(
     pid: str,
@@ -282,6 +377,20 @@ def school_stats(sid: str, run_id: str = Query(..., description="运行编号"))
     if not data.get("exists", True):
         raise HTTPException(status_code=404, detail=f"学校不存在: {sid}")
     return data
+
+
+@app.get("/api/stats/quota")
+def quota_allocations(
+    run_id: str = Query(..., description="运行编号"),
+    school_id: Optional[str] = Query(None, description="按高中过滤"),
+    junior_id: Optional[str] = Query(None, description="按初中过滤"),
+) -> dict:
+    if mocks.MOCK:
+        return mocks.quota_allocations(run_id, school_id, junior_id)
+    return _query(
+        "src.query.stats", "get_quota_allocations",
+        run_id, school_id=school_id, junior_id=junior_id,
+    )
 
 
 @app.get("/api/distribution/{batch}")

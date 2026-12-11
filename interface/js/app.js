@@ -9,6 +9,13 @@ const state = {
 
 const $ = sel => document.querySelector(sel);
 
+// 案例预设：run_id 是页面演示编号，c04/c05 来自 5 号夹具，不写业务库。
+const CASE_PRESETS = {
+  'mock-s01': { sid: 'S01', before: 'RUN20261121-01', after: 'RUN20261121-02' },
+  'c04': { sid: 'S03', before: 'RUN20261211-C04A', after: 'RUN20261211-C04B' },
+  'c05': { sid: 'S03', before: 'RUN20261211-C05', after: 'RUN20261211-C05' },
+};
+
 function setStatus(text) {
   $('#status').textContent = text;
 }
@@ -89,6 +96,15 @@ const SCHOOL_PLAN_COLS = [
   { key: 'last_admitted', fmt: r => lastAdmittedText(r.last_admitted) },
 ];
 
+const QUOTA_COLS = [
+  { key: 'plan_id', fmt: r => renderScore(r.plan_id) },
+  { key: 'school', fmt: r => renderScore(r.school) },
+  { key: 'junior_school', fmt: r => renderScore(r.junior_school) },
+  { key: 'quota', fmt: r => renderScore(r.quota) },
+  { key: 'admitted_count', fmt: r => renderScore(r.admitted_count) },
+  { key: 'remaining', fmt: r => renderScore(r.remaining) },
+];
+
 async function boot() {
   if (state.runId) {
     setStatus(`运行 ${state.runId}`);
@@ -101,10 +117,34 @@ async function boot() {
   renderRows($('#school-batches tbody'), [], schoolAggCols('batch'));
   renderRows($('#school-categories tbody'), [], schoolAggCols('category'));
   renderRows($('#school-plans tbody'), [], SCHOOL_PLAN_COLS);
+  renderRows($('#quota-rows tbody'), [], QUOTA_COLS);
   try {
     state.reasons = await API.get('/api/reasons');
   } catch (err) {
     console.warn('原因码未就绪', err);
+  }
+  await loadRunList();
+}
+
+async function loadRunList() {
+  const sel = $('#run-list');
+  try {
+    const rows = await API.get('/api/runs');
+    sel.replaceChildren(new Option('选择已有运行', ''));
+    rows.forEach(r => {
+      const label = [r.run_id, r.data_version, r.operator].filter(Boolean).join(' · ');
+      sel.add(new Option(label, r.run_id));
+    });
+    if (state.runId && rows.some(r => r.run_id === state.runId)) {
+      sel.value = state.runId;
+    } else if (state.runId) {
+      state.runId = null;
+      localStorage.removeItem('sim.runId');
+      setStatus('未运行');
+      $('#run-info').textContent = '尚未创建运行';
+    }
+  } catch (err) {
+    console.warn('运行列表未就绪', err);
   }
 }
 
@@ -116,7 +156,10 @@ async function createRun() {
   state.runId = data.run_id;
   localStorage.setItem('sim.runId', state.runId);
   setStatus(`运行 ${state.runId}`);
-  $('#run-info').textContent = `已创建运行 ${state.runId}（${scale === 'large' ? '15 万' : '小数据集'}），可以执行投档。`;
+  $('#run-info').textContent = scale === 'large'
+    ? `已创建运行 ${state.runId}（15 万）。点“完整运行”后约需 2—3 分钟，可轮询进度。`
+    : `已创建运行 ${state.runId}（小数据集），可以执行投档。`;
+  await loadRunList();
 }
 
 function renderBalances(balances) {
@@ -253,6 +296,29 @@ async function loadPlan(page) {
   $('#next').disabled = data.page >= pages;
 }
 
+async function loadQuotaAllocations() {
+  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  const schoolId = $('#quota-school').value.trim();
+  const juniorId = $('#quota-junior').value.trim();
+  const params = { run_id: state.runId };
+  if (schoolId) params.school_id = schoolId;
+  if (juniorId) params.junior_id = juniorId;
+
+  const data = await API.get('/api/stats/quota', params);
+  const summary = $('#quota-summary');
+  const totals = data.summary || {};
+  summary.className = 'card';
+  renderKV(summary, {
+    '运行': data.run_id,
+    '高中过滤': data.school_id || '全部',
+    '初中过滤': data.junior_school_id || '全部',
+    '名额合计': renderScore(totals.quota),
+    '已录合计': renderScore(totals.admitted_count),
+    '余额合计': renderScore(totals.remaining),
+  });
+  renderRows($('#quota-rows tbody'), data.items || [], QUOTA_COLS);
+}
+
 // ---------- 统计 ----------
 
 async function loadBatchStats() {
@@ -347,11 +413,21 @@ function renderCaseSide(el, data, otherVolunteers) {
   renderVolunteers(list, data.volunteers || [], state.reasons, otherVolunteers);
 }
 
+async function loadCasePreset(caseId, sid) {
+  const data = await API.get(`/api/cases/${encodeURIComponent(caseId)}`, { student_id: sid });
+  renderCaseSide($('#case-before-out'), data.before, data.after.volunteers);
+  renderCaseSide($('#case-after-out'), data.after, data.before.volunteers);
+}
+
 async function loadCase() {
   const sid = $('#case-sid').value.trim();
   const beforeRun = $('#case-before').value.trim();
   const afterRun = $('#case-after').value.trim();
   if (!sid || !beforeRun || !afterRun) throw new Error('请填写考生编号与两个 run_id');
+
+  const preset = Object.entries(CASE_PRESETS).find(([, p]) =>
+    p.sid === sid && p.before === beforeRun && p.after === afterRun);
+  if (preset) return loadCasePreset(preset[0], sid);
 
   const [before, after] = await Promise.all([
     API.get(`/api/students/${encodeURIComponent(sid)}/result`, { run_id: beforeRun }),
@@ -361,13 +437,31 @@ async function loadCase() {
   renderCaseSide($('#case-after-out'), after, before.volunteers);
 }
 
+async function applyCasePreset(caseId) {
+  const preset = CASE_PRESETS[caseId];
+  if (!preset) return;
+  $('#case-sid').value = preset.sid;
+  $('#case-before').value = preset.before;
+  $('#case-after').value = preset.after;
+  await loadCasePreset(caseId, preset.sid);
+}
+
 // ---------- 事件绑定 ----------
 
+$('#run-list').addEventListener('change', e => {
+  const rid = e.target.value;
+  if (!rid) return;
+  state.runId = rid;
+  localStorage.setItem('sim.runId', rid);
+  setStatus(`运行 ${rid}`);
+  $('#run-info').textContent = `当前运行 ${rid}`;
+});
 $('#btn-create').addEventListener('click', e => guard(e.currentTarget, createRun));
 $('#btn-run').addEventListener('click', e => guard(e.currentTarget, () => executeBatches([1, 2, 3, 4])));
 $('#btn-batch').addEventListener('click', e => guard(e.currentTarget, () => executeBatches([Number($('#batch-select').value)])));
 $('#btn-student').addEventListener('click', e => guard(e.currentTarget, loadStudent));
 $('#btn-plan').addEventListener('click', e => guard(e.currentTarget, () => loadPlan(1)));
+$('#btn-quota').addEventListener('click', e => guard(e.currentTarget, loadQuotaAllocations));
 $('#prev').addEventListener('click', e => guard(e.currentTarget, () => loadPlan(state.page - 1)));
 $('#next').addEventListener('click', e => guard(e.currentTarget, () => loadPlan(state.page + 1)));
 $('#btn-stats').addEventListener('click', e => guard(e.currentTarget, loadBatchStats));
@@ -376,6 +470,7 @@ $('#btn-export').addEventListener('click', e => guard(e.currentTarget, exportCsv
 $('#btn-export-stats').addEventListener('click', e => guard(e.currentTarget, exportStatsCsv));
 $('#btn-school').addEventListener('click', e => guard(e.currentTarget, loadSchoolStats));
 $('#btn-case').addEventListener('click', e => guard(e.currentTarget, loadCase));
+$('#case-preset').addEventListener('change', e => guard(e.currentTarget, () => applyCasePreset(e.target.value)));
 
 $('#page-size').addEventListener('change', () => {
   if ($('#pid').value.trim()) {
@@ -383,7 +478,8 @@ $('#page-size').addEventListener('change', () => {
   }
 });
 
-[['sid', 'btn-student'], ['pid', 'btn-plan'], ['school-id', 'btn-school'], ['case-sid', 'btn-case']]
+[['sid', 'btn-student'], ['pid', 'btn-plan'], ['quota-school', 'btn-quota'],
+ ['quota-junior', 'btn-quota'], ['school-id', 'btn-school'], ['case-sid', 'btn-case']]
   .forEach(([input, button]) => {
     $(`#${input}`).addEventListener('keydown', e => {
       if (e.key === 'Enter') $(`#${button}`).click();

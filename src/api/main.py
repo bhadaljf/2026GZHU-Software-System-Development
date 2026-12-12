@@ -158,6 +158,16 @@ def create_run(req: RunRequest) -> dict:
     if mocks.MOCK:
         return mocks.create_run(req.year, req.scale)
 
+    dataset_path = BASE / "data" / req.scale / "dataset.json"
+    if not dataset_path.exists():
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{req.scale} 数据集未就绪：缺少 {dataset_path}。"
+                "请切换到小数据集，或先生成/拷贝对应数据后再新建运行。"
+            ),
+        )
+
     init_db = _need("src.store", "init_db")
     connect = _need("src.store", "connect")
     ensure_run = _need("src.run_meta", "ensure_schema")
@@ -204,6 +214,14 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
         scale = "large" if str(run.get("data_version", "")).startswith("large") else "small"
         try:
             dataset = load_dataset(str(BASE / "data" / scale))
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{scale} 数据集未就绪：{exc}。"
+                    "请切换到小数据集，或先生成/拷贝对应数据后重试。"
+                ),
+            ) from exc
         except NotImplementedError as exc:
             raise HTTPException(
                 status_code=501,

@@ -159,12 +159,14 @@ def create_run(req: RunRequest) -> dict:
         return mocks.create_run(req.year, req.scale)
 
     dataset_path = BASE / "data" / req.scale / "dataset.json"
-    if not dataset_path.exists():
+    # large 不落 JSON：由 2 号 build_large_db / generate("large") 生成并入库；
+    # 这里只要求 small 有可读文件，large 在 execute 时按 seed 生成。
+    if req.scale == "small" and not dataset_path.exists():
         raise HTTPException(
             status_code=409,
             detail=(
                 f"{req.scale} 数据集未就绪：缺少 {dataset_path}。"
-                "请切换到小数据集，或先生成/拷贝对应数据后再新建运行。"
+                "请先生成/拷贝对应数据后再新建运行。"
             ),
         )
 
@@ -212,22 +214,25 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
             raise HTTPException(status_code=404, detail=f"运行不存在: {run_id}") from exc
 
         scale = "large" if str(run.get("data_version", "")).startswith("large") else "small"
+        rules = load_rules()
         try:
             dataset = load_dataset(str(BASE / "data" / scale))
-        except FileNotFoundError as exc:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"{scale} 数据集未就绪：{exc}。"
-                    "请切换到小数据集，或先生成/拷贝对应数据后重试。"
-                ),
-            ) from exc
+        except FileNotFoundError:
+            if scale != "large":
+                raise HTTPException(
+                    status_code=409,
+                    detail="small 数据集未就绪：缺少 data/small/dataset.json",
+                )
+            # large 不落 JSON；用固定 seed 重新生成同一份 Dataset，
+            # 与 scripts/build_large_db.py 装入数据库的数据保持一致。
+            generate = _need("src.gen_data", "generate")
+            seed = int((rules.get("data") or {}).get("seed", 20261119))
+            dataset = generate("large", str(BASE / "data" / "large"), seed)
         except NotImplementedError as exc:
             raise HTTPException(
                 status_code=501,
                 detail="2 号 load_dataset 尚未实现（等 2 号 W2 合入）",
             ) from exc
-        rules = load_rules()
         _ensure_dataset(conn, dataset)
 
         _PROGRESS[run_id] = {"stage": "running", "done": 0, "total": len(batches), "balances": []}

@@ -82,6 +82,30 @@ def _ensure_sql(conn: sqlite3.Connection, path: Path) -> None:
         conn.commit()
 
 
+def _check_db_scale(conn: sqlite3.Connection, scale: str) -> None:
+    """防止 small/large 运行误用同一个数据库，避免大库 ID 与小库主数据混写。"""
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM student").fetchone()[0]
+    except sqlite3.Error:
+        return
+    if scale == "large" and 0 < count < 100_000:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "当前数据库是小数据集，不能执行 15 万模式。"
+                "请使用 SIM_DB=data/app_large.db 启动 large 服务。"
+            ),
+        )
+    if scale == "small" and count >= 100_000:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "当前数据库是 15 万数据集，不能执行小数据集模式。"
+                "请使用 SIM_DB=data/app.db 启动 small 服务。"
+            ),
+        )
+
+
 def _ensure_dataset(conn: sqlite3.Connection, dataset) -> None:
     """真实模式第一次执行前把主数据写入空库。
 
@@ -186,6 +210,7 @@ def create_run(req: RunRequest) -> dict:
     try:
         ensure_run(conn)
         _ensure_sql(conn, BASE / "db" / "schema_log.sql")
+        _check_db_scale(conn, req.scale)
         run_id = create(conn, req.year, rules, data_version, OPERATOR)
     finally:
         conn.close()
@@ -214,6 +239,7 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
             raise HTTPException(status_code=404, detail=f"运行不存在: {run_id}") from exc
 
         scale = "large" if str(run.get("data_version", "")).startswith("large") else "small"
+        _check_db_scale(conn, scale)
         rules = load_rules()
         try:
             dataset = load_dataset(str(BASE / "data" / scale))

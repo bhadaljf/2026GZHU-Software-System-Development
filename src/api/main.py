@@ -187,7 +187,23 @@ def _run_large_job(run_id: str, batches: list[int], rules: dict,
         conn = connect(str(DB_PATH))
         _ensure_dataset(conn, dataset)
         conn.commit()
-        out = run_batches(dataset, rules, run_id, batches)
+
+        completed = 0
+
+        def on_batch(batch_no: int) -> None:
+            nonlocal completed
+            completed += 1
+            _PROGRESS[run_id] = {
+                "stage": "running", "done": completed, "total": len(batches),
+                "balances": [],
+                "detail": f"已完成第 {batch_no} 批，继续投档…",
+            }
+
+        out = run_batches(dataset, rules, run_id, batches, on_batch=on_batch)
+        _PROGRESS[run_id] = {
+            "stage": "running", "done": len(batches), "total": len(batches),
+            "balances": [], "detail": "四批投档完成，正在写入录取结果…",
+        }
         write_results(
             run_id,
             out.results,

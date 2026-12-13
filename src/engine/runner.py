@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from .batch import EngineState, run_unified
 from .quota import carry_over, run_quota_alloc, run_self_recruit
@@ -56,11 +56,15 @@ def run_batches(
     rules: dict,
     run_id: str,
     batches: Iterable[int],
+    on_batch: Callable[[int], None] | None = None,
 ) -> RunOutput:
     """按给定的升序批次执行一次独立投档。
 
     本函数不保存跨调用状态；需要完整的跨批次排除与结转时，应在一次调用中
     传入连续批次，或直接调用 run_all。
+
+    ``on_batch`` 是可选进度回调：每完成一批调用一次，参数为该批批次号。
+    只用于页面进度展示，不改变投档结果。
     """
     selected = _normalize_batches(batches)
     state = EngineState.build(dataset, rules, run_id)
@@ -74,6 +78,8 @@ def run_batches(
             carry_over(state, 2)
         elif batch_no in (3, 4):
             run_unified(batch_no, dataset, rules, state)
+        if on_batch is not None:
+            on_batch(batch_no)
 
     return RunOutput(
         run_id=str(run_id),
@@ -84,7 +90,8 @@ def run_batches(
     )
 
 
-def run_all(dataset: Any, rules: dict, run_id: str) -> RunOutput:
+def run_all(dataset: Any, rules: dict, run_id: str,
+            on_batch: Callable[[int], None] | None = None) -> RunOutput:
     """严格按第一至第四批执行完整投档。"""
-    return run_batches(dataset, rules, run_id, [1, 2, 3, 4])
+    return run_batches(dataset, rules, run_id, [1, 2, 3, 4], on_batch=on_batch)
 

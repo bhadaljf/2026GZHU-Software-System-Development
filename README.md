@@ -75,19 +75,22 @@
 
 ## 快速开始
 
-环境、依赖、建库、数据装载与真实模式说明见 `deploy/README.md`。页面演示可直接用 mock 模式：
+环境、依赖与完整启动命令见 `deploy/README.md`。最终演示使用 15 万真实数据：
 
 ```bash
-# Git Bash / macOS / Linux
-API_MOCK=1 python -m uvicorn src.api.main:app --reload --port 8000
+# 1. 生成 15 万库并执行四批，记下输出的 run_id
+python -m scripts.run_large --db data/app_large.db
+
+# 2. 启动页面（Git Bash / macOS / Linux）
+SIM_DB=./data/app_large.db python -m uvicorn src.api.main:app --port 8002
 ```
 
 ```powershell
 # Windows PowerShell
-$env:API_MOCK="1"; python -m uvicorn src.api.main:app --reload --port 8000
+$env:SIM_DB="./data/app_large.db"; python -m uvicorn src.api.main:app --port 8002
 ```
 
-浏览器打开 `http://127.0.0.1:8000`。mock 固定 `RUN20261121-01` / `RUN20261121-02`，案例对比页可直接使用。
+浏览器打开 `http://127.0.0.1:8002`，在“已有运行”里选择脚本输出的 `run_id`。mock 与 `data/small` 仅用于测试、对账与页面排练，不作为最终演示入口。
 
 ## 状态
 

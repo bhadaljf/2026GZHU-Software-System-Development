@@ -75,27 +75,30 @@
 
 ## 快速开始
 
-环境、依赖、建库、数据装载与真实模式说明见 `deploy/README.md`。页面演示可直接用 mock 模式：
+环境、依赖与完整启动命令见 `deploy/README.md`。最终演示使用 15 万真实数据：
 
 ```bash
-# Git Bash / macOS / Linux
-API_MOCK=1 python -m uvicorn src.api.main:app --reload --port 8000
+# 1. 生成 15 万库并执行四批，记下输出的 run_id
+python -m scripts.run_large --db data/app_large.db
+
+# 2. 启动页面（Git Bash / macOS / Linux）
+SIM_DB=./data/app_large.db python -m uvicorn src.api.main:app --port 8002
 ```
 
 ```powershell
 # Windows PowerShell
-$env:API_MOCK="1"; python -m uvicorn src.api.main:app --reload --port 8000
+$env:SIM_DB="./data/app_large.db"; python -m uvicorn src.api.main:app --port 8002
 ```
 
-浏览器打开 `http://127.0.0.1:8000`。mock 固定 `RUN20261121-01` / `RUN20261121-02`，案例对比页可直接使用。
+浏览器打开 `http://127.0.0.1:8002`，在“已有运行”里选择脚本输出的 `run_id`。mock 与 `data/small` 仅用于测试、对账与页面排练，不作为最终演示入口。
 
 ## 状态
 
 | 里程碑 | 时间 | 状态 |
 | --- | --- | --- |
 | 阶段一 各自出首版 | 11.16—11.22 | 已完成（PR #3—#7 已合入 dev） |
-| 阶段二 合并跑通与对账 | 11.23—11.29 | 进行中（4/6 号联调；2 号 large、write_results 待合入） |
-| 阶段三 验证、补漏与交付（含两周缓冲） | 11.30—12.13 | 未开始 |
+| 阶段二 合并跑通与对账 | 11.23—11.29 | 已完成（PR #9、#10、#13—#17 已合入 dev；真实写入与 15 万生成已就绪） |
+| 阶段三 验证、补漏与交付（含两周缓冲） | 11.30—12.13 | 进行中（6 号名额分配/部署/录屏；5 号第三阶段分支待合入） |
 
 ## 分工与协作
 

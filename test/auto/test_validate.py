@@ -62,6 +62,9 @@ def main() -> int:
     def negative_quota(ds: Dataset) -> None:
         next(plan for plan in ds.plans if plan.plan_id == "P01").quota = -1
 
+    def over_quota(ds: Dataset) -> None:
+        ds.quota_plans[0].quota = 999
+
     results.append(check("E01 重复考生", duplicate_student, "student", "重复考生"))
     results.append(check("E02 不存在的计划", bad_plan, "volunteer", "plan_id不存在"))
     results.append(check("E03 负数分数", bad_score, "student", "非法分数"))
@@ -69,20 +72,24 @@ def main() -> int:
     results.append(check("E05 重复志愿", duplicate_volunteer, "volunteer", "重复志愿记录"))
     results.append(check("E06 重复自招排名", duplicate_rank, "self_recruit_eligibility", "重复考核rank"))
     results.append(check("E07 负数计划名额", negative_quota, "plan", "计划名额非法"))
+    results.append(check("E08 子计划超额", over_quota, "quota_plan", "名额分配子计划合计"))
 
-    # 已知缺口：只报告，不伪装成 PASS。
+    # GAP-01 已由 W3-09 修复；这里用独立断言保留回归。
     ds = copy.deepcopy(load_dataset(str(DATA_DIR)))
     ds.quota_plans[0].quota = 999
-    gap_issues = [issue for issue in validate(ds) if issue.level == "error"]
-    print(f"[GAP] GAP-01 子计划超额未被拦截: issues={len(gap_issues)}")
+    gap1_issues = [issue for issue in validate(ds) if issue.level == "error"]
+    gap1_fixed = len(gap1_issues) > 0
+    print(f"[{'PASS' if gap1_fixed else 'FAIL'}] GAP-01 子计划超额已修复: issues={len(gap1_issues)}")
+    results.append(gap1_fixed)
 
+    # GAP-02 尚未修复，只报告，不伪装成 PASS。
     ds = copy.deepcopy(load_dataset(str(DATA_DIR)))
     ds.plans.append(copy.deepcopy(ds.plans[0]))
     dup_plan_issues = [issue for issue in validate(ds) if issue.level == "error"]
-    print(f"[GAP] GAP-02 重复计划主键未被拦截: issues={len(dup_plan_issues)}")
+    print(f"[GAP] GAP-02 重复计划主键未拦截: issues={len(dup_plan_issues)}")
 
     passed = sum(1 for item in results if item)
-    print(f"\nSUMMARY validate_test={passed}/{len(results)} PASS; known_gaps=2")
+    print(f"\nSUMMARY validate_test={passed}/{len(results)} PASS; known_gaps=1")
     return 0 if passed == len(results) else 1
 
 

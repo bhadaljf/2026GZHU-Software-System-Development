@@ -23,24 +23,26 @@
 | E05 | 追加与已有志愿相同的 `(year,student_id,batch,seq)` | `volunteer` 表，消息包含“重复志愿记录” |
 | E06 | 把 S01 在 H01 的自招 rank 改成与 S00 相同的 1 | `self_recruit_eligibility` 表，消息包含“重复考核rank” |
 | E07 | 把 P01 的 `quota` 改成 `-1` | `plan` 表，消息包含“计划名额非法” |
+| E08 | 把 P02 的 M01 子计划改成 `999`，使子计划合计超过 P02 主计划 `quota=10` | `quota_plan` 表，消息包含“名额分配子计划合计” |
 
-## 3. 已发现的校验缺口
+## 3. 已知遗留缺陷
 
-### GAP-01：名额子计划超额未被拦截
+### GAP-01：已修复
 
-构造：
+2026-12-12 复核最新 `src/validate.py`：W3-09 已加入 `quota_plan` 合计校验。把 P02/M01 子计划改为 `999` 后，`validate()` 返回 1 个 error：
 
-- P02 主计划 `quota=10`；
-- 把 P02 的 M01 子计划 `quota` 改成 `999`。
+```text
+quota_plan: P02 名额分配子计划合计...≠计划名额10
+```
 
-`validate()` 当前**不检查** `quota_plan` 各子项之和是否超过主计划 `quota`，因此返回 0 个 error。这是 2 号 `validate.py` 的已知缺口，不是本测试脚本的误判。
+E08 已作为必过测试加入 `test_validate.py`。
 
-### GAP-02：重复计划主键未被拦截
+### GAP-02：重复 plan_id 仍未拦截
 
-`validate()` 只构建了 `plan_ids` 集合，没有检查重复 `plan_id` 的 Issue。该缺口记录在测试报告中，暂不在 c06 的必过断言里强判，避免把生产代码缺陷伪装成测试通过。
+复制一条 P01 计划记录后，`validate()` 仍返回 0 个 error。当前只构建了 `plan_ids` 集合，没有产生重复主键 Issue。该缺口保留为遗留缺陷，建议 2 号补校验。
 
 ## 4. 结论
 
-- E01—E07 应成功返回 `Issue`，`test_validate.py` 全部 PASS；
-- GAP-01/GAP-02 记录为遗留问题，建议 2 号补校验；
+- E01—E08 应成功返回 `Issue`，`test_validate.py` 全部 PASS；
+- GAP-01 已修复；GAP-02 仍遗留；
 - 本 case 不产生录取结果、余额或统计，不需要 `expected.json`。

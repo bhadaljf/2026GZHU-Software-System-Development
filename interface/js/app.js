@@ -206,10 +206,22 @@ async function pollProgress() {
 async function executeBatches(batches) {
   if (!state.runId) throw new Error('请先在“运行控制”新建运行');
   $('#run-info').textContent = `正在执行批次 ${batches.join('、')}…`;
-  const data = await API.post(`/api/runs/${state.runId}/execute`, { batches });
-  renderProgress($('#progress-bar'), $('#progress-text'), data.progress);
-  renderBalances(data.progress && data.progress.balances);
-  await pollProgress();
+  renderProgress($('#progress-bar'), $('#progress-text'), {
+    stage: 'running', done: 0, total: batches.length, balances: [],
+  });
+  try {
+    const data = await API.post(`/api/runs/${state.runId}/execute`, { batches });
+    renderProgress($('#progress-bar'), $('#progress-text'), data.progress);
+    renderBalances(data.progress && data.progress.balances);
+    await pollProgress();
+  } catch (err) {
+    // 不弹浏览器 alert；用页面提示条和运行提示说明可操作原因。
+    renderProgress($('#progress-bar'), $('#progress-text'), {
+      stage: 'error', done: 0, total: batches.length, balances: [], detail: err.message,
+    });
+    $('#run-info').textContent = `执行失败：${err.message}`;
+    showToast(err.message || String(err), 'error');
+  }
 }
 
 // ---------- 考生查询 ----------

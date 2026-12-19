@@ -82,6 +82,55 @@ def _ensure_sql(conn: sqlite3.Connection, path: Path) -> None:
         conn.commit()
 
 
+def _check_db_scale(conn: sqlite3.Connection, scale: str) -> None:
+    """防止 small/large 运行误用同一个数据库，避免大库 ID 与小库主数据混写。"""
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM student").fetchone()[0]
+    except sqlite3.Error:
+        return
+    if scale == "large" and 0 < count < 100_000:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "当前数据库是小数据集，不能执行 15 万模式。"
+                "请使用 SIM_DB=data/app_large.db 启动 large 服务。"
+            ),
+        )
+    if scale == "small" and count >= 100_000:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "当前数据库是 15 万数据集，不能执行小数据集模式。"
+                "请使用 SIM_DB=data/app.db 启动 small 服务。"
+            ),
+        )
+
+
+def _ensure_dataset(conn: sqlite3.Connection, dataset) -> None:
+    """真实模式第一次执行前把主数据写入空库。
+
+    create_run 只建 run 表，不会调用 write_dataset；如果直接写 admit_result，
+    student/plan 的主数据还不存在，SQLite 外键会报 FOREIGN KEY constraint failed。
+    """
+    student_count = conn.execute("SELECT COUNT(*) FROM student").fetchone()[0]
+    plan_count = conn.execute("SELECT COUNT(*) FROM plan").fetchone()[0]
+    if student_count == 0 and plan_count == 0:
+        write_dataset = _need("src.store", "write_dataset")
+        issues = write_dataset(conn, dataset)
+        errors = [issue for issue in issues if getattr(issue, "level", "error") == "error"]
+        if errors:
+            detail = "; ".join(
+                f"{issue.table}:{issue.key} {issue.message}" for issue in errors
+            )
+            raise HTTPException(status_code=500, detail=f"主数据校验失败: {detail}")
+        return
+    if student_count == 0 or plan_count == 0:
+        raise HTTPException(
+            status_code=503,
+            detail="数据库主数据不完整：student/plan 只有一侧有数据",
+        )
+
+
 def _check_batch(batch: int) -> int:
     if batch not in (1, 2, 3, 4):
         raise HTTPException(status_code=400, detail="批次必须是 1—4")
@@ -133,6 +182,18 @@ def create_run(req: RunRequest) -> dict:
     if mocks.MOCK:
         return mocks.create_run(req.year, req.scale)
 
+    dataset_path = BASE / "data" / req.scale / "dataset.json"
+    # large 不落 JSON：由 2 号 build_large_db / generate("large") 生成并入库；
+    # 这里只要求 small 有可读文件，large 在 execute 时按 seed 生成。
+    if req.scale == "small" and not dataset_path.exists():
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{req.scale} 数据集未就绪：缺少 {dataset_path}。"
+                "请先生成/拷贝对应数据后再新建运行。"
+            ),
+        )
+
     init_db = _need("src.store", "init_db")
     connect = _need("src.store", "connect")
     ensure_run = _need("src.run_meta", "ensure_schema")
@@ -149,6 +210,7 @@ def create_run(req: RunRequest) -> dict:
     try:
         ensure_run(conn)
         _ensure_sql(conn, BASE / "db" / "schema_log.sql")
+        _check_db_scale(conn, req.scale)
         run_id = create(conn, req.year, rules, data_version, OPERATOR)
     finally:
         conn.close()
@@ -177,14 +239,27 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
             raise HTTPException(status_code=404, detail=f"运行不存在: {run_id}") from exc
 
         scale = "large" if str(run.get("data_version", "")).startswith("large") else "small"
+        _check_db_scale(conn, scale)
+        rules = load_rules()
         try:
             dataset = load_dataset(str(BASE / "data" / scale))
+        except FileNotFoundError:
+            if scale != "large":
+                raise HTTPException(
+                    status_code=409,
+                    detail="small 数据集未就绪：缺少 data/small/dataset.json",
+                )
+            # large 不落 JSON；用固定 seed 重新生成同一份 Dataset，
+            # 与 scripts/build_large_db.py 装入数据库的数据保持一致。
+            generate = _need("src.gen_data", "generate")
+            seed = int((rules.get("data") or {}).get("seed", 20261119))
+            dataset = generate("large", str(BASE / "data" / "large"), seed)
         except NotImplementedError as exc:
             raise HTTPException(
                 status_code=501,
                 detail="2 号 load_dataset 尚未实现（等 2 号 W2 合入）",
             ) from exc
-        rules = load_rules()
+        _ensure_dataset(conn, dataset)
 
         _PROGRESS[run_id] = {"stage": "running", "done": 0, "total": len(batches), "balances": []}
         try:

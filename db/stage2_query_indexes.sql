@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS plan_summary (
     plan_id           TEXT    NOT NULL,
     batch             INTEGER NOT NULL,
     category          TEXT,
-    high_school_id    TEXT,
+    school_id         TEXT,
     school_name       TEXT,
     quota             INTEGER NOT NULL DEFAULT 0,
     carry_in          INTEGER NOT NULL DEFAULT 0,

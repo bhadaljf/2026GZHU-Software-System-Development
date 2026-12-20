@@ -75,22 +75,26 @@
 
 ## 快速开始
 
-环境、依赖与完整启动命令见 `deploy/README.md`。最终演示使用 15 万真实数据：
+环境、依赖与完整启动命令见 `deploy/README.md`。最终演示支持小数据集与 15 万数据集：
 
 ```bash
-# 1. 生成 15 万库并执行四批，记下输出的 run_id
-python -m scripts.run_large --db data/app_large.db
+# 小数据集（16 名考生，8001）
+python test_w2.py
+SIM_DB=./test.db python -m uvicorn src.api.main:app --port 8001
 
-# 2. 启动页面（Git Bash / macOS / Linux）
+# 15 万数据集（约 3—4 分钟建库并执行，8002）
+python -m scripts.run_large --db data/app_large.db
 SIM_DB=./data/app_large.db python -m uvicorn src.api.main:app --port 8002
 ```
+
+浏览器打开 `http://127.0.0.1:8001` 或 `http://127.0.0.1:8002`，在页面选择对应“数据规模”，再“新建运行”或从“已有运行”里选择。
 
 ```powershell
 # Windows PowerShell
 $env:SIM_DB="./data/app_large.db"; python -m uvicorn src.api.main:app --port 8002
 ```
 
-浏览器打开 `http://127.0.0.1:8002`，在“已有运行”里选择脚本输出的 `run_id`。mock 与 `data/small` 仅用于测试、对账与页面排练，不作为最终演示入口。
+mock 仅用于测试、对账与页面排练，不作为最终演示入口。
 
 ## 状态
 
@@ -98,7 +102,7 @@ $env:SIM_DB="./data/app_large.db"; python -m uvicorn src.api.main:app --port 800
 | --- | --- | --- |
 | 阶段一 各自出首版 | 11.16—11.22 | 已完成（PR #3—#7 已合入 dev） |
 | 阶段二 合并跑通与对账 | 11.23—11.29 | 已完成（PR #9、#10、#13—#17 已合入 dev；真实写入与 15 万生成已就绪） |
-| 阶段三 验证、补漏与交付（含两周缓冲） | 11.30—12.13 | 进行中（6 号名额分配/部署/录屏；5 号第三阶段分支待合入） |
+| 阶段三 验证、补漏与交付（含两周缓冲） | 11.30—12.13 | 进行中（5 号已合入；6 号部署与截图已归档；视频待定） |
 
 ## 分工与协作
 

@@ -102,7 +102,7 @@ def _check_db_scale(conn: sqlite3.Connection, scale: str) -> None:
             status_code=409,
             detail=(
                 "当前数据库是 15 万数据集，不能执行小数据集模式。"
-                "请使用 SIM_DB=data/app.db 启动 small 服务。"
+                "请使用 SIM_DB=./test.db 启动 small 服务（8001）。"
             ),
         )
 

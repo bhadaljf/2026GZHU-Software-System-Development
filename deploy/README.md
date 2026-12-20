@@ -1,8 +1,8 @@
 # 部署说明
 
-负责人：6 号　状态：第三阶段收尾版（2026-12-13）
+负责人：6 号　状态：第三阶段收尾版（2026-12-20）
 
-只保留 **15 万页面运行** 所需命令。Windows 用 Git Bash 或 PowerShell 均可。
+页面演示支持 **小数据集** 与 **15 万数据集**。Windows 用 Git Bash 或 PowerShell 均可。
 
 ## 1 安装依赖
 
@@ -23,17 +23,44 @@ python -m venv .venv
 pip install fastapi uvicorn
 ```
 
-## 2 生成 15 万数据并执行四批
+## 2 运行小数据集
 
-约 3—4 分钟：
+生成小数据集库（16 名考生、8 个计划）：
+
+```bash
+python test_w2.py
+```
+
+启动页面：
+
+```bash
+SIM_DB=./test.db python -m uvicorn src.api.main:app --port 8001
+```
+
+PowerShell：
+
+```powershell
+$env:SIM_DB="./test.db"
+python -m uvicorn src.api.main:app --port 8001
+```
+
+浏览器打开：
+
+```text
+http://127.0.0.1:8001
+```
+
+01 运行控制 → 数据规模选 **小数据集** → 新建运行 → 完整运行。
+
+## 3 运行 15 万数据集
+
+先建 15 万库并执行四批，约 3—4 分钟：
 
 ```bash
 python -m scripts.run_large --db data/app_large.db
 ```
 
-记下输出里的 `run_id`，例如 `RUN20261213-01`。
-
-## 3 启动页面
+记下输出里的 `run_id`，例如 `RUN20261220-01`。然后启动页面：
 
 ```bash
 SIM_DB=./data/app_large.db python -m uvicorn src.api.main:app --port 8002
@@ -52,21 +79,17 @@ python -m uvicorn src.api.main:app --port 8002
 http://127.0.0.1:8002
 ```
 
-01 运行控制 → “已有运行”里选刚才的 `run_id`，即可查询。
+01 运行控制 → 数据规模选 **15 万** → “已有运行”里选脚本输出的 `run_id`；
+也可以新建运行后点“完整运行”，约 3—4 分钟。
 
-## 4 在页面再跑一次 15 万
-
-前提：`data/app_large.db` 已用第 2 步建好。
-
-01 运行控制 → 数据规模固定“15 万” → 新建运行 → 完整运行，约 3—4 分钟。
-
-## 5 停止
+## 4 停止
 
 在运行 `uvicorn` 的终端按 `Ctrl + C`。
 
 ## 说明
 
-- `mock` 与 `data/small` 仍保留在代码和测试目录中，仅供 5 号用例、2 号自测与页面排练使用；**最终演示只使用 15 万真实数据**。
-- 启动 15 万页面时不要加 `--reload`，避免后台投档中途重启。
-- 页面新建 15 万运行前，必须先建好 `data/app_large.db`；空库直接跑会查不到学生和计划。
+- 小数据集服务用 `test.db`（8001），15 万服务用 `data/app_large.db`（8002），两个库不要混用；混用会返回 409。
+- 页面新建运行前，先确认数据规模与当前服务对应的库一致。
+- 启动服务时不要加 `--reload`，避免后台投档中途重启。
+- `mock` 仅用于测试与页面排练，不属于部署入口；最终演示使用小数据集和 15 万真实模式。
 - 页面没更新时按 `Ctrl + F5` 强刷。

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from importlib import import_module
 from pathlib import Path
 from typing import Optional
@@ -26,11 +27,15 @@ from src.api import mocks
 
 BASE = Path(__file__).resolve().parents[2]
 INTERFACE = BASE / "interface"
-DB_PATH = Path(os.getenv("SIM_DB") or os.getenv("ZKS_DB") or (BASE / "data" / "app.db"))
+SMALL_DB = Path(os.getenv("SIM_SMALL_DB") or (BASE / "data" / "app_small.db"))
+LARGE_DB = Path(os.getenv("SIM_LARGE_DB") or (BASE / "data" / "app_large.db"))
 OPERATOR = os.getenv("SIM_OPERATOR", "6号")
 
-# 4 号查询层默认读 ZKS_DB；让两边始终指向同一个库（SIM_DB 优先级更高）。
-os.environ["ZKS_DB"] = str(DB_PATH)
+# 4 号查询层默认读 ZKS_DB；实际调用时都会显式传 conn，这里只作兜底。
+os.environ["ZKS_DB"] = str(LARGE_DB)
+
+# run_id -> 所在数据库；同一服务同时管理小数据集库与 15 万库。
+_RUN_DB: dict[str, Path] = {}
 
 # 真实模式下由 /execute 写入、/progress 读取；mock 模式不使用。
 _PROGRESS: dict[str, dict] = {}
@@ -62,19 +67,6 @@ def _need(module: str, name: str):
     return fn
 
 
-def _query(module: str, name: str, *args, **kwargs):
-    """调用 4 号查询函数：强制 mock=False，并把库错误转成 503。"""
-    fn = _need(module, name)
-    try:
-        return fn(*args, mock=False, **kwargs)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail=f"数据库未就绪: {exc}") from exc
-    except sqlite3.Error as exc:
-        raise HTTPException(status_code=503, detail=f"数据库查询失败: {exc}") from exc
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=f"依赖未实现: {module}.{name}") from exc
-
-
 def _ensure_sql(conn: sqlite3.Connection, path: Path) -> None:
     """补齐 2 号 init_db 未执行的 DDL（run/log）。DDL 均为 IF NOT EXISTS。"""
     if path.exists():
@@ -101,7 +93,7 @@ def _check_db_scale(conn: sqlite3.Connection, scale: str) -> None:
             status_code=409,
             detail=(
                 "当前数据库是 15 万数据集，不能执行小数据集模式。"
-                "请使用 SIM_DB=data/app.db 启动 small 服务。"
+                "请使用 SIM_DB=./test.db 启动 small 服务（8001）。"
             ),
         )
 
@@ -146,22 +138,149 @@ def _check_batches(batches: list[int]) -> list[int]:
     return sorted(set(batches))
 
 
-def _balances(run_id: str, batches: list[int]) -> list[dict]:
+def _db_for_scale(scale: str) -> Path:
+    return SMALL_DB if scale == "small" else LARGE_DB
+
+
+def _run_db(run_id: str) -> Path | None:
+    """按 run_id 找到它所在的库（小数据集库 / 15 万库）。"""
+    if run_id in _RUN_DB:
+        return _RUN_DB[run_id]
+    for path in (SMALL_DB, LARGE_DB):
+        if not path.exists():
+            continue
+        conn = None
+        try:
+            conn = sqlite3.connect(str(path))
+            row = conn.execute(
+                "SELECT 1 FROM run WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        except sqlite3.Error:
+            row = None
+        finally:
+            if conn is not None:
+                conn.close()
+        if row:
+            _RUN_DB[run_id] = path
+            return path
+    return None
+
+
+def _query_run(module: str, name: str, run_id: str, *args, **kwargs):
+    """按 run_id 选库后调用 4 号查询函数；显式传 conn，避免依赖全局 ZKS_DB。"""
+    db_path = _run_db(run_id)
+    if db_path is None:
+        raise HTTPException(status_code=404, detail=f"运行不存在: {run_id}")
+    fn = _need(module, name)
+    qconnect = _need("src.query", "connect")
+    try:
+        conn = qconnect(str(db_path))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=f"数据库未就绪: {exc}") from exc
+    try:
+        return fn(run_id, *args, conn=conn, mock=False, **kwargs)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=f"数据库未就绪: {exc}") from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail=f"数据库查询失败: {exc}") from exc
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=f"依赖未实现: {module}.{name}") from exc
+    finally:
+        conn.close()
+
+
+def _balances(run_id: str, batches: list[int], db_path: Path | None = None) -> list[dict]:
     """执行后用 4 号批次统计组装进度余额；失败时不影响主流程。"""
     try:
+        db_path = db_path or _run_db(run_id)
+        if db_path is None:
+            return []
         fn = _need("src.query.stats", "get_batch_stats")
-        out = []
-        for batch in batches:
-            stats = fn(run_id, batch, mock=False)
-            out.append({
-                "batch": batch,
-                "quota": stats.get("quota_total"),
-                "admitted": stats.get("admitted_count"),
-                "remaining": stats.get("remaining_quota"),
-            })
-        return out
+        qconnect = _need("src.query", "connect")
+        conn = qconnect(str(db_path))
+        try:
+            out = []
+            for batch in batches:
+                stats = fn(run_id, batch, conn=conn, mock=False)
+                out.append({
+                    "batch": batch,
+                    "quota": stats.get("quota_total"),
+                    "admitted": stats.get("admitted_count"),
+                    "remaining": stats.get("remaining_quota"),
+                })
+            return out
+        finally:
+            conn.close()
     except Exception:
         return []
+
+
+def _run_large_job(run_id: str, batches: list[int], rules: dict,
+                   generate, validate, run_batches, write_results, connect,
+                   db_path: Path) -> None:
+    """后台执行 15 万：生成数据 -> 校验 -> 投档 -> 写结果。
+
+    15 万数据按设计不落盘，页面不能再用 load_dataset；这里复用 2/3 号函数，
+    在一个后台线程里完成，页面轮询 /progress 即可。
+    """
+    conn = None
+    try:
+        seed = int((rules.get("data") or {}).get("seed") or 20261119)
+        dataset = generate("large", str(BASE / "data" / "large"), seed)
+        errors = [item for item in validate(dataset) if item.level == "error"]
+        if errors:
+            raise RuntimeError(f"15 万数据校验失败：{len(errors)} 条 error")
+        _PROGRESS[run_id] = {
+            "stage": "running", "done": 0, "total": len(batches),
+            "balances": [], "detail": "15 万数据已生成，投档中（约 2—3 分钟）",
+        }
+
+        conn = connect(str(db_path))
+        _ensure_dataset(conn, dataset)
+        conn.commit()
+
+        completed = 0
+
+        def on_batch(batch_no: int) -> None:
+            nonlocal completed
+            completed += 1
+            _PROGRESS[run_id] = {
+                "stage": "running", "done": completed, "total": len(batches),
+                "balances": [],
+                "detail": f"已完成第 {batch_no} 批，继续投档…",
+            }
+
+        out = run_batches(dataset, rules, run_id, batches, on_batch=on_batch)
+        _PROGRESS[run_id] = {
+            "stage": "running", "done": len(batches), "total": len(batches),
+            "balances": [], "detail": "四批投档完成，正在写入录取结果…",
+        }
+        write_results(
+            run_id,
+            out.results,
+            out.logs,
+            carry_logs=getattr(out, "carry_logs", None),
+            leftover=getattr(out, "leftover", None),
+            conn=conn,
+        )
+        conn.commit()
+        _PROGRESS[run_id] = {
+            "stage": "done", "done": len(batches), "total": len(batches),
+            "balances": _balances(run_id, batches, db_path),
+        }
+    except Exception as exc:  # 后台线程不能把异常抛给请求，写进进度供页面展示
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        _PROGRESS[run_id] = {
+            "stage": "error", "done": 0, "total": len(batches),
+            "balances": [], "detail": str(exc),
+        }
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 @app.get("/")
@@ -172,6 +291,65 @@ def index() -> FileResponse:
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True, "mode": "mock" if mocks.MOCK else "real"}
+
+
+@app.get("/api/runs")
+def list_runs(year: Optional[int] = Query(None, description="按年度过滤")) -> list[dict]:
+    if mocks.MOCK:
+        return mocks.list_runs()
+    connect = _need("src.store", "connect")
+    list_fn = _need("src.run_meta", "list_runs")
+    out: list[dict] = []
+    for path in (SMALL_DB, LARGE_DB):
+        if not path.exists():
+            continue
+        conn = None
+        try:
+            conn = connect(str(path))
+            rows = list_fn(conn, year)
+        except sqlite3.Error:
+            rows = []
+        finally:
+            if conn is not None:
+                conn.close()
+        for row in rows:
+            item = dict(row)
+            item["scale"] = "large" if str(item.get("data_version", "")).startswith("large") else "small"
+            _RUN_DB[item["run_id"]] = path
+            out.append(item)
+    return sorted(out, key=lambda r: r.get("created_at") or "", reverse=True)
+
+
+def _run_id_in_db(path: Path, run_id: str) -> bool:
+    if not path.exists():
+        return False
+    conn = None
+    try:
+        conn = sqlite3.connect(str(path))
+        row = conn.execute("SELECT 1 FROM run WHERE run_id = ?", (run_id,)).fetchone()
+        return row is not None
+    except sqlite3.Error:
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _create_run_unique(conn, db_path: Path, create, year: int, rules: dict,
+                       data_version: str, operator: str) -> str:
+    """两个库的 run_id 都按日期递增，跨库去重，避免同一天 small/large 撞号。"""
+    other = LARGE_DB if db_path == SMALL_DB else SMALL_DB
+    collided: list[str] = []
+    while True:
+        run_id = create(conn, year, rules, data_version, operator)
+        if not _run_id_in_db(other, run_id):
+            break
+        collided.append(run_id)
+    for rid in collided:
+        conn.execute("DELETE FROM run WHERE run_id = ?", (rid,))
+    if collided:
+        conn.commit()
+    return run_id
 
 
 @app.post("/api/runs")
@@ -204,16 +382,22 @@ def create_run(req: RunRequest) -> dict:
     seed = (rules.get("data") or {}).get("seed")
     data_version = f"{req.scale}-v1" + (f"-seed{seed}" if seed is not None else "")
 
-    if not DB_PATH.exists():
-        init_db(str(DB_PATH), str(BASE / "db" / "schema.sql"))
-    conn = connect(str(DB_PATH))
+    db_path = _db_for_scale(req.scale)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    if not db_path.exists():
+        init_db(str(db_path), str(BASE / "db" / "schema.sql"))
+    conn = connect(str(db_path))
     try:
         ensure_run(conn)
         _ensure_sql(conn, BASE / "db" / "schema_log.sql")
+        _ensure_sql(conn, BASE / "db" / "stage2_query_indexes.sql")
         _check_db_scale(conn, req.scale)
-        run_id = create(conn, req.year, rules, data_version, OPERATOR)
+        run_id = _create_run_unique(
+            conn, db_path, create, req.year, rules, data_version, OPERATOR
+        )
     finally:
         conn.close()
+    _RUN_DB[run_id] = db_path
     return {"run_id": run_id}
 
 
@@ -231,7 +415,10 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
     run_batches = _need("src.engine.runner", "run_batches")
     write_results = _need("src.store", "write_results")
 
-    conn = connect(str(DB_PATH))
+    db_path = _run_db(run_id)
+    if db_path is None:
+        raise HTTPException(status_code=404, detail=f"运行不存在: {run_id}")
+    conn = connect(str(db_path))
     try:
         try:
             run = get_run(conn, run_id)
@@ -241,6 +428,23 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
         scale = "large" if str(run.get("data_version", "")).startswith("large") else "small"
         _check_db_scale(conn, scale)
         rules = load_rules()
+        if scale == "large":
+            current = _PROGRESS.get(run_id)
+            if current and current.get("stage") == "running":
+                raise HTTPException(status_code=409, detail="该运行正在执行，请稍候")
+            generate = _need("src.gen_data", "generate")
+            validate = _need("src.validate", "validate")
+            _PROGRESS[run_id] = {
+                "stage": "running", "done": 0, "total": len(batches),
+                "balances": [], "detail": "正在生成 15 万数据（约 15 秒），随后投档约 2—3 分钟",
+            }
+            threading.Thread(
+                target=_run_large_job,
+                args=(run_id, batches, rules, generate, validate,
+                      run_batches, write_results, connect, db_path),
+                daemon=True,
+            ).start()
+            return {"run_id": run_id, "progress": _PROGRESS[run_id]}
         try:
             dataset = load_dataset(str(BASE / "data" / scale))
         except FileNotFoundError:
@@ -294,7 +498,7 @@ def execute(run_id: str, req: ExecuteRequest) -> dict:
         "stage": "done",
         "done": len(batches),
         "total": len(batches),
-        "balances": _balances(run_id, batches),
+        "balances": _balances(run_id, batches, db_path),
     }
     _PROGRESS[run_id] = progress
     return {"run_id": run_id, "progress": progress}
@@ -315,9 +519,21 @@ def student_result(sid: str, run_id: str = Query(..., description="运行编号"
     if mocks.MOCK:
         data = mocks.student_result(sid, run_id)
     else:
-        data = _query("src.query.student", "get_student_result", run_id, sid)
+        data = _query_run("src.query.student", "get_student_result", run_id, sid)
     if not data.get("exists", True):
         raise HTTPException(status_code=404, detail=f"考生不存在或该运行无结果: {sid}")
+    return data
+
+
+@app.get("/api/cases/{case_id}")
+def case_compare(
+    case_id: str,
+    student_id: str = Query(..., description="考生编号"),
+) -> dict:
+    """案例预设前后对照；数据来自 5 号 c04/c05 夹具，不写业务库。"""
+    data = mocks.case_compare(case_id, student_id)
+    if not data.get("exists", False):
+        raise HTTPException(status_code=404, detail=f"案例不存在: {case_id}")
     return data
 
 
@@ -331,7 +547,7 @@ def plan_admissions(
     if mocks.MOCK:
         data = mocks.plan_admissions(pid, run_id, page, size)
     else:
-        data = _query(
+        data = _query_run(
             "src.query.plan", "get_plan_admissions",
             run_id, pid, page=page, size=size,
         )
@@ -345,7 +561,7 @@ def batch_stats(batch: int, run_id: str = Query(..., description="运行编号")
     _check_batch(batch)
     if mocks.MOCK:
         return mocks.batch_stats(batch, run_id)
-    return _query("src.query.stats", "get_batch_stats", run_id, batch)
+    return _query_run("src.query.stats", "get_batch_stats", run_id, batch)
 
 
 @app.get("/api/stats/school/{sid}")
@@ -353,10 +569,24 @@ def school_stats(sid: str, run_id: str = Query(..., description="运行编号"))
     if mocks.MOCK:
         data = mocks.school_stats(sid, run_id)
     else:
-        data = _query("src.query.stats", "get_school_stats", run_id, sid)
+        data = _query_run("src.query.stats", "get_school_stats", run_id, sid)
     if not data.get("exists", True):
         raise HTTPException(status_code=404, detail=f"学校不存在: {sid}")
     return data
+
+
+@app.get("/api/stats/quota")
+def quota_allocations(
+    run_id: str = Query(..., description="运行编号"),
+    school_id: Optional[str] = Query(None, description="按高中过滤"),
+    junior_id: Optional[str] = Query(None, description="按初中过滤"),
+) -> dict:
+    if mocks.MOCK:
+        return mocks.quota_allocations(run_id, school_id, junior_id)
+    return _query_run(
+        "src.query.stats", "get_quota_allocations",
+        run_id, school_id=school_id, junior_id=junior_id,
+    )
 
 
 @app.get("/api/distribution/{batch}")
@@ -364,7 +594,7 @@ def distribution(batch: int, run_id: str = Query(..., description="运行编号"
     _check_batch(batch)
     if mocks.MOCK:
         return mocks.distribution(batch, run_id)
-    return _query("src.query.stats", "get_score_distribution", run_id, batch)
+    return _query_run("src.query.stats", "get_score_distribution", run_id, batch)
 
 
 @app.get("/api/reasons")
@@ -375,15 +605,25 @@ def reasons() -> list[dict]:
 
 
 def _export_response(fn, run_id: str, prefix: str):
+    db_path = _run_db(run_id)
+    if db_path is None:
+        raise HTTPException(status_code=404, detail=f"运行不存在: {run_id}")
     out_dir = BASE / "export"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{prefix}_{run_id}.csv"
+    qconnect = _need("src.query", "connect")
     try:
-        path = fn(run_id, str(out_path), mock=False)
+        conn = qconnect(str(db_path))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=f"数据库未就绪: {exc}") from exc
+    try:
+        path = fn(run_id, str(out_path), conn=conn, mock=False)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=f"数据库未就绪: {exc}") from exc
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail=f"数据库查询失败: {exc}") from exc
+    finally:
+        conn.close()
     return FileResponse(Path(path), media_type="text/csv", filename=Path(path).name)
 
 

@@ -8,6 +8,7 @@ W3 增补（见 docs/11_W3缺陷修复记录.md）：
 - W3-10 志愿的 batch 必须与所报计划的 batch 一致（错批志愿属于无效计划）；
 - W3-11 同一考生同批次重复填同一计划要拦（按 plan 去重，不只按 seq）；
 - W3-12 计划总量对应的录取率偏离 56%—60% 时给 warn，不阻止入库。
+- W3-13 重复 plan_id 必须拦截（期末验收 GAP-02，见 docs/05_测试报告.md）。
 """
 from collections import defaultdict
 from typing import Dict, List
@@ -49,6 +50,18 @@ def validate(dataset: Dataset) -> List[Issue]:
     high_recruit_map: Dict[str, int] = {h.school_id: h.recruit_batch for h in dataset.high_schools}
 
     # ==========3.计划表校验 R6/R10 ==========
+    # W3-13：plan_id 是主键，内存数据集也不能容忍重复，否则入库时主键冲突
+    # 或后续 Engine 按 plan_id 建映射时会静默覆盖。与重复考生采用同一处理方式。
+    if len(plan_ids) != len(dataset.plans):
+        seen_plan_ids = set()
+        for p in dataset.plans:
+            if p.plan_id in seen_plan_ids:
+                issues.append(Issue(
+                    level="error", table="plan", key=p.plan_id,
+                    message=f"重复计划plan_id={p.plan_id}"
+                ))
+            seen_plan_ids.add(p.plan_id)
+
     for p in dataset.plans:  # 遍历全部招生计划
         rt = high_recruit_map.get(p.high_school_id)  # 取出该高中的统招接收批次
         if rt == 4 and p.batch in (1, 2):  # 4批高中禁止生成1/2批次计划 R6

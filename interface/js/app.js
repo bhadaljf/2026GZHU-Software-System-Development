@@ -132,7 +132,8 @@ async function loadRunList() {
     const rows = await API.get('/api/runs');
     sel.replaceChildren(new Option('选择已有运行', ''));
     rows.forEach(r => {
-      const label = [r.run_id, r.data_version, r.operator].filter(Boolean).join(' · ');
+      const scale = r.scale === 'large' ? '15 万' : '小数据集';
+      const label = [r.run_id, scale, r.operator].filter(Boolean).join(' · ');
       sel.add(new Option(label, r.run_id));
     });
     if (state.runId && rows.some(r => r.run_id === state.runId)) {

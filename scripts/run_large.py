@@ -27,6 +27,7 @@ API 的 `/execute` 对 large 又需要 `data/large/dataset.json`，而 large 数
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -87,6 +88,41 @@ def _build_db(db: Path, dataset) -> None:
         conn.close()
 
 
+def _run_id_in_db(path: Path, run_id: str) -> bool:
+    if not path.exists():
+        return False
+    conn = None
+    try:
+        conn = connect(str(path))
+        return conn.execute(
+            "SELECT 1 FROM run WHERE run_id = ?", (run_id,)
+        ).fetchone() is not None
+    except Exception:
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _create_run_unique(conn, db: Path, create, year: int, rules: dict,
+                       data_version: str, operator: str) -> str:
+    """与 API 一致：避免同一天小数据集与 15 万运行编号撞号。"""
+    other = Path(os.getenv("SIM_SMALL_DB") or (ROOT / "data" / "app_small.db"))
+    if other.resolve() == db.resolve():
+        return create(conn, year, rules, data_version, operator)
+    collided: list[str] = []
+    while True:
+        run_id = create(conn, year, rules, data_version, operator)
+        if not _run_id_in_db(other, run_id):
+            break
+        collided.append(run_id)
+    for rid in collided:
+        conn.execute("DELETE FROM run WHERE run_id = ?", (rid,))
+    if collided:
+        conn.commit()
+    return run_id
+
+
 def _execute(db: Path, dataset, rules: dict, batches: list[int], scale: str,
              seed: int, operator: str) -> tuple[str, dict]:
     conn = connect(str(db))
@@ -94,8 +130,10 @@ def _execute(db: Path, dataset, rules: dict, batches: list[int], scale: str,
         apply_sql(conn, str(ROOT / "db" / "schema_run.sql"))
         apply_sql(conn, str(ROOT / "db" / "schema_log.sql"))
 
-        run_id = create_run(
+        run_id = _create_run_unique(
             conn,
+            db,
+            create_run,
             int(rules.get("year", 2026)),
             rules,
             f"{scale}-v1-seed{seed}",
@@ -179,8 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n完成：db={db}")
     print(f"      run_id={run_id}")
     print(f"      总耗时 {time.perf_counter() - started:.2f}s")
-    print("页面验收：真实模式启动后，在浏览器控制台执行")
-    print(f"  localStorage.setItem('sim.runId', '{run_id}'); location.reload()")
+    print("页面验收：启动单服务后，在 01 运行控制 → 已有运行 里选择该 run_id")
     return 0
 
 

@@ -75,24 +75,16 @@
 
 ## 快速开始
 
-环境、依赖与完整启动命令见 `deploy/README.md`。最终演示支持小数据集与 15 万数据集：
+环境、依赖与完整启动命令见 `deploy/README.md`。一个服务、一个页面同时支持小数据集与 15 万数据集：
 
 ```bash
-# 小数据集（16 名考生，8001）
-python test_w2.py
-SIM_DB=./test.db python -m uvicorn src.api.main:app --port 8001
-
-# 15 万数据集（约 3—4 分钟建库并执行，8002）
-python -m scripts.run_large --db data/app_large.db
-SIM_DB=./data/app_large.db python -m uvicorn src.api.main:app --port 8002
+python -m uvicorn src.api.main:app --port 8002
 ```
 
-浏览器打开 `http://127.0.0.1:8001` 或 `http://127.0.0.1:8002`，在页面选择对应“数据规模”，再“新建运行”或从“已有运行”里选择。
+浏览器打开 `http://127.0.0.1:8002`，在“01 运行控制 → 数据规模”选小数据集或 15 万，再“新建运行 → 完整运行”。
 
-```powershell
-# Windows PowerShell
-$env:SIM_DB="./data/app_large.db"; python -m uvicorn src.api.main:app --port 8002
-```
+- 小数据集：首次执行自动建 `data/app_small.db`，立即完成；
+- 15 万：首次执行后台生成并写入 `data/app_large.db`，约 3—4 分钟；也可提前运行 `python -m scripts.run_large --db data/app_large.db`，再从“已有运行”选择。
 
 mock 仅用于测试、对账与页面排练，不作为最终演示入口。
 

@@ -314,9 +314,9 @@ def list_runs() -> list[dict]:
     """mock 下固定两条案例运行，供页面“已有运行”下拉使用。"""
     return [
         {"run_id": RUN_BEFORE, "year": 2026, "data_version": "small-v1",
-         "operator": "6号", "created_at": "2026-11-21T10:00:00"},
+         "operator": "6号", "created_at": "2026-11-21T10:00:00", "scale": "small"},
         {"run_id": RUN_AFTER, "year": 2026, "data_version": "small-v1",
-         "operator": "6号", "created_at": "2026-11-21T10:05:00"},
+         "operator": "6号", "created_at": "2026-11-21T10:05:00", "scale": "small"},
     ]
 
 

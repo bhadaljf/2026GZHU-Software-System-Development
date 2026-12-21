@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>广州中考公办高中录取模拟</title>
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=1.5">
 </head>
 <body>
 <div class="app">
@@ -24,17 +24,12 @@
       <button data-page="stats"><span class="step">04</span><span class="label">统计</span></button>
       <button data-page="case"><span class="step">05</span><span class="label">案例对比</span></button>
     </nav>
-
-    <div class="sidebar-foot">
-      <span>课程设计</span>
-      <span>6 人组</span>
-    </div>
   </aside>
 
   <div class="main">
     <header class="topbar">
       <span class="topbar-title">广州中考公办高中录取模拟</span>
-      <span id="status" class="status-pill">未运行</span>
+      <span id="status" class="status-pill">__INITIAL_STATUS__</span>
     </header>
 
     <div id="toast" class="toast hidden" role="alert"></div>
@@ -62,19 +57,12 @@
                 <option value="4">第四批 统招</option>
               </select>
             </label>
-            <label class="field grow">
-              <span>已有运行</span>
-              <select id="run-list">
-                <option value="">选择已有运行</option>
-              </select>
-            </label>
             <div class="actions">
-              <button id="btn-create" class="btn btn-ghost">新建运行</button>
               <button id="btn-run" class="btn btn-primary">完整运行（1—4 批）</button>
               <button id="btn-batch" class="btn btn-ghost">执行所选批次</button>
             </div>
           </div>
-          <p id="run-info" class="status-line">尚未创建运行</p>
+          <p id="run-info" class="status-line">__INITIAL_INFO__</p>
         </div>
 
         <div class="panel">
@@ -89,7 +77,7 @@
           <div class="panel-head"><h3>各批余额</h3></div>
           <div class="table-wrap">
             <table id="balances">
-              <thead><tr><th>批次</th><th>计划数</th><th>已录</th><th>余额</th></tr></thead>
+              <thead><tr><th>批次</th><th>有效计划数</th><th>已录</th><th>余额</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -103,7 +91,7 @@
           <div class="toolbar">
             <label class="field grow">
               <span>考生编号</span>
-              <input id="sid" placeholder="如 S01">
+              <input id="sid">
             </label>
             <button id="btn-student" class="btn btn-primary">查询</button>
           </div>
@@ -119,7 +107,7 @@
           <div class="toolbar">
             <label class="field grow">
               <span>计划编号</span>
-              <input id="pid" placeholder="如 P-A3">
+              <input id="pid">
             </label>
             <label class="field">
               <span>每页条数</span>
@@ -155,11 +143,11 @@
           <div class="toolbar">
             <label class="field grow">
               <span>高中编号（可选）</span>
-              <input id="quota-school" placeholder="如 H01，留空查全部">
+              <input id="quota-school">
             </label>
             <label class="field grow">
               <span>初中编号（可选）</span>
-              <input id="quota-junior" placeholder="如 M02，留空查全部">
+              <input id="quota-junior">
             </label>
             <button id="btn-quota" class="btn btn-primary">查询名额</button>
           </div>
@@ -228,7 +216,7 @@
           <div class="toolbar">
             <label class="field grow">
               <span>学校编号</span>
-              <input id="school-id" placeholder="如 H01">
+              <input id="school-id">
             </label>
             <button id="btn-school" class="btn btn-primary">查询学校统计</button>
           </div>
@@ -275,35 +263,21 @@
             <label class="field grow">
               <span>案例预设</span>
               <select id="case-preset">
-                <option value="mock-s01">mock：S01 志愿调整前后</option>
-                <option value="c04">c04：S03 单批滑档（调整前/后）</option>
-                <option value="c05">c05：S03 全批次滑档（单 run）</option>
+                <option value="C01">单批滑档（调整前/后）</option>
+                <option value="C02">全批次滑档（调整前/后）</option>
               </select>
             </label>
-            <label class="field">
-              <span>考生编号</span>
-              <input id="case-sid" value="S01">
-            </label>
-            <label class="field">
-              <span>调整前 run_id</span>
-              <input id="case-before" value="RUN20261121-01">
-            </label>
-            <label class="field">
-              <span>调整后 run_id</span>
-              <input id="case-after" value="RUN20261121-02">
-            </label>
-            <button id="btn-case" class="btn btn-primary">对比</button>
           </div>
         </div>
 
         <div class="case-grid">
           <div class="panel">
             <div class="panel-head"><h3>调整前</h3></div>
-            <div id="case-before-out" class="case-side empty-panel">尚未对比</div>
+            <div id="case-before-out" class="case-side empty-panel">正在加载案例…</div>
           </div>
           <div class="panel">
             <div class="panel-head"><h3>调整后</h3></div>
-            <div id="case-after-out" class="case-side empty-panel">尚未对比</div>
+            <div id="case-after-out" class="case-side empty-panel">正在加载案例…</div>
           </div>
         </div>
       </section>
@@ -313,6 +287,7 @@
 
 <script src="js/api.js"></script>
 <script src="js/render.js"></script>
-<script src="js/app.js"></script>
+<script>window.__PRECONNECT__ = __PRECONNECT_JSON__;</script>
+<script src="js/app.js?v=1.11"></script>
 </body>
 </html>

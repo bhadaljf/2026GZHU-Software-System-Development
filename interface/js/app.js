@@ -1,6 +1,7 @@
 // 页面装配：只调 API 与 render，不做规则计算。接口字段见 docs/09_接口清单.md。
 const state = {
   runId: localStorage.getItem('sim.runId') || null,
+  scale: null,
   page: 1,
   size: 50,
   reasons: [],
@@ -8,12 +9,27 @@ const state = {
 };
 
 const $ = sel => document.querySelector(sel);
+const RUN_NAME = { small: '小数据集', large: '15 万大数据集' };
+const RUN_STATUS = { small: '运行小数据集', large: '运行 15 万大数据集' };
 
-// 案例预设：run_id 是页面演示编号，c04/c05 来自 5 号夹具，不写业务库。
+function normalizeScale(scale) {
+  return scale === 'large' ? 'large' : 'small';
+}
+
+function runName(scale) {
+  return RUN_NAME[normalizeScale(scale)];
+}
+
+function runStatus(scale) {
+  return RUN_STATUS[normalizeScale(scale)];
+}
+
+let connectSeq = 0;
+
+// 案例预设：考生固定，前后 run_id 由后端 CASE_RUNS 决定；C01/C02 对应 5 号 c04/c05。
 const CASE_PRESETS = {
-  'mock-s01': { sid: 'S01', before: 'RUN20261121-01', after: 'RUN20261121-02' },
-  'c04': { sid: 'S03', before: 'RUN20261211-C04A', after: 'RUN20261211-C04B' },
-  'c05': { sid: 'S03', before: 'RUN20261211-C05', after: 'RUN20261211-C05' },
+  'C01': { sid: 'S03' },
+  'C02': { sid: 'S03' },
 };
 
 function setStatus(text) {
@@ -105,11 +121,89 @@ const QUOTA_COLS = [
   { key: 'remaining', fmt: r => renderScore(r.remaining) },
 ];
 
-async function boot() {
-  if (state.runId) {
-    setStatus(`运行 ${state.runId}`);
-    $('#run-info').textContent = `当前运行 ${state.runId}`;
+function resetRunPanels() {
+  if (state.pollTimer) {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
   }
+  renderProgress($('#progress-bar'), $('#progress-text'), { stage: 'idle', done: 0, total: 0 });
+  renderBalances([]);
+}
+
+function latestRunForScale(rows, scale) {
+  return rows
+    .filter(r => normalizeScale(r.scale) === scale)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+}
+
+async function connectRun(scale, cachedRows) {
+  const targetScale = normalizeScale(scale);
+  const seq = ++connectSeq;
+  const rows = cachedRows || await API.get('/api/runs');
+  if (seq !== connectSeq) return;
+  const row = latestRunForScale(rows, targetScale);
+  let runId = row ? row.run_id : undefined;
+  if (!runId) {
+    const data = await API.post('/api/runs', { year: 2026, scale: targetScale });
+    if (seq !== connectSeq) return;
+    runId = data.run_id;
+  }
+  state.runId = runId;
+  state.scale = targetScale;
+  localStorage.setItem('sim.runId', runId);
+  localStorage.setItem('sim.scale', targetScale);
+  $('#scale').value = targetScale;
+  setStatus(runStatus(targetScale));
+  $('#run-info').textContent = `当前运行：${runName(targetScale)}`;
+  resetRunPanels();
+}
+
+async function initRun() {
+  const rows = await API.get('/api/runs');
+  const savedRunId = localStorage.getItem('sim.runId');
+  const savedRow = rows.find(r => r.run_id === savedRunId);
+  const savedScale = savedRow
+    ? normalizeScale(savedRow.scale)
+    : normalizeScale(localStorage.getItem('sim.scale'));
+  await connectRun(savedScale, rows);
+}
+
+function applyPreconnectedRun() {
+  const initial = window.__PRECONNECT__ || {};
+  const savedRunId = localStorage.getItem('sim.runId');
+  const savedRow = Object.values(initial).find(r => r && r.run_id === savedRunId);
+  const savedScale = savedRow
+    ? normalizeScale(savedRow.scale)
+    : normalizeScale(localStorage.getItem('sim.scale'));
+  const run = initial[savedScale] || initial.small || initial.large;
+  if (!run || !run.run_id) return false;
+  const targetScale = normalizeScale(run.scale || savedScale);
+  state.runId = run.run_id;
+  state.scale = targetScale;
+  localStorage.setItem('sim.runId', run.run_id);
+  localStorage.setItem('sim.scale', targetScale);
+  $('#scale').value = targetScale;
+  setStatus(runStatus(targetScale));
+  $('#run-info').textContent = `当前运行：${runName(targetScale)}`;
+  return true;
+}
+
+function handleConnectError(err, revertScale) {
+  console.warn('运行连接失败', err);
+  if (revertScale && state.scale) {
+    $('#scale').value = state.scale;
+    setStatus(runStatus(state.scale));
+    $('#run-info').textContent = `当前运行：${runName(state.scale)}`;
+  } else {
+    state.runId = null;
+    setStatus('未运行');
+    $('#run-info').textContent = `连接运行失败：${err.message || err}`;
+  }
+  showToast(err.message || String(err));
+}
+
+async function boot() {
+  const preconnected = applyPreconnectedRun();
   renderProgress($('#progress-bar'), $('#progress-text'), { stage: 'idle', done: 0, total: 0 });
   renderRows($('#balances tbody'), [], BALANCE_COLS);
   renderRows($('#distribution tbody'), [], DIST_COLS);
@@ -123,52 +217,32 @@ async function boot() {
   } catch (err) {
     console.warn('原因码未就绪', err);
   }
-  await loadRunList();
-}
-
-async function loadRunList() {
-  const sel = $('#run-list');
   try {
-    const rows = await API.get('/api/runs');
-    sel.replaceChildren(new Option('选择已有运行', ''));
-    rows.forEach(r => {
-      const scale = r.scale === 'large' ? '15 万' : '小数据集';
-      const label = [r.run_id, scale, r.operator].filter(Boolean).join(' · ');
-      sel.add(new Option(label, r.run_id));
-    });
-    if (state.runId && rows.some(r => r.run_id === state.runId)) {
-      sel.value = state.runId;
-    } else if (state.runId) {
-      state.runId = null;
-      localStorage.removeItem('sim.runId');
-      setStatus('未运行');
-      $('#run-info').textContent = '尚未创建运行';
-    }
+    const caseId = $('#case-preset').value;
+    if (caseId) await applyCasePreset(caseId);
   } catch (err) {
-    console.warn('运行列表未就绪', err);
+    console.warn('案例预设未就绪', err);
+    showToast(err.message || String(err));
+  }
+  if (!preconnected) {
+    try {
+      await initRun();
+    } catch (err) {
+      handleConnectError(err, false);
+    }
   }
 }
 
 // ---------- 运行控制 ----------
-
-async function createRun() {
-  const scale = $('#scale').value;
-  const data = await API.post('/api/runs', { year: 2026, scale });
-  state.runId = data.run_id;
-  localStorage.setItem('sim.runId', state.runId);
-  setStatus(`运行 ${state.runId}`);
-  $('#run-info').textContent = scale === 'large'
-    ? `已创建运行 ${state.runId}（15 万）。点“完整运行”后约需 2—3 分钟，可轮询进度。`
-    : `已创建运行 ${state.runId}（小数据集），可以执行投档。`;
-  await loadRunList();
-}
 
 function renderBalances(balances) {
   renderRows($('#balances tbody'), balances || [], BALANCE_COLS);
 }
 
 async function pollProgress() {
-  if (!state.runId) return;
+  const runId = state.runId;
+  if (!runId) return;
+  const runLabelText = state.scale ? runName(state.scale) : '当前';
   if (state.pollTimer) {
     clearInterval(state.pollTimer);
     state.pollTimer = null;
@@ -176,7 +250,16 @@ async function pollProgress() {
   let finished = false;
 
   const tick = async () => {
-    const p = await API.get(`/api/runs/${state.runId}/progress`);
+    if (state.runId !== runId) {
+      finished = true;
+      if (state.pollTimer) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+      }
+      return;
+    }
+    const p = await API.get(`/api/runs/${runId}/progress`);
+    if (state.runId !== runId) return;
     renderProgress($('#progress-bar'), $('#progress-text'), p);
     renderBalances(p.balances);
     if (p.stage === 'done' || p.stage === 'error') {
@@ -186,8 +269,8 @@ async function pollProgress() {
         state.pollTimer = null;
       }
       $('#run-info').textContent = p.stage === 'done'
-        ? `运行 ${state.runId} 已完成。`
-        : `运行 ${state.runId} 失败：${p.detail || ''}`;
+        ? `${runLabelText}运行已完成。`
+        : `${runLabelText}运行失败：${p.detail || ''}`;
     }
   };
 
@@ -205,7 +288,7 @@ async function pollProgress() {
 }
 
 async function executeBatches(batches) {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   $('#run-info').textContent = `正在执行批次 ${batches.join('、')}…`;
   renderProgress($('#progress-bar'), $('#progress-text'), {
     stage: 'running', done: 0, total: batches.length, balances: [],
@@ -252,7 +335,7 @@ function renderStudent(data) {
 }
 
 async function loadStudent() {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   const sid = $('#sid').value.trim();
   if (!sid) throw new Error('请输入考生编号');
   const data = await API.get(`/api/students/${encodeURIComponent(sid)}/result`, { run_id: state.runId });
@@ -262,7 +345,7 @@ async function loadStudent() {
 // ---------- 计划与名单 ----------
 
 async function loadPlan(page) {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   const pid = $('#pid').value.trim();
   if (!pid) throw new Error('请输入计划编号');
   const size = Number($('#page-size').value) || 50;
@@ -310,7 +393,7 @@ async function loadPlan(page) {
 }
 
 async function loadQuotaAllocations() {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   const schoolId = $('#quota-school').value.trim();
   const juniorId = $('#quota-junior').value.trim();
   const params = { run_id: state.runId };
@@ -322,7 +405,7 @@ async function loadQuotaAllocations() {
   const totals = data.summary || {};
   summary.className = 'card';
   renderKV(summary, {
-    '运行': data.run_id,
+    '运行': state.scale ? runName(state.scale) : renderScore(data.run_id),
     '高中过滤': data.school_id || '全部',
     '初中过滤': data.junior_school_id || '全部',
     '名额合计': renderScore(totals.quota),
@@ -335,7 +418,7 @@ async function loadQuotaAllocations() {
 // ---------- 统计 ----------
 
 async function loadBatchStats() {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   const batch = $('#stat-batch').value;
   const data = await API.get(`/api/stats/batch/${batch}`, { run_id: state.runId });
   const out = $('#stats-out');
@@ -358,7 +441,7 @@ async function loadBatchStats() {
 }
 
 async function loadSchoolStats() {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   const sid = $('#school-id').value.trim();
   if (!sid) throw new Error('请输入学校编号');
   const data = await API.get(`/api/stats/school/${encodeURIComponent(sid)}`, { run_id: state.runId });
@@ -383,7 +466,7 @@ async function loadSchoolStats() {
 }
 
 async function loadDistribution() {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   const batch = $('#stat-batch').value;
   const data = await API.get(`/api/distribution/${batch}`, { run_id: state.runId });
   renderDistribution($('#distribution tbody'), data);
@@ -395,12 +478,12 @@ async function loadDistribution() {
 }
 
 async function exportCsv() {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   await API.download('/api/export/admissions.csv', { run_id: state.runId });
 }
 
 async function exportStatsCsv() {
-  if (!state.runId) throw new Error('请先在“运行控制”新建运行');
+  if (!state.runId) throw new Error('当前没有可用运行，请刷新页面重试');
   await API.download('/api/export/stats.csv', { run_id: state.runId });
 }
 
@@ -432,44 +515,17 @@ async function loadCasePreset(caseId, sid) {
   renderCaseSide($('#case-after-out'), data.after, data.before.volunteers);
 }
 
-async function loadCase() {
-  const sid = $('#case-sid').value.trim();
-  const beforeRun = $('#case-before').value.trim();
-  const afterRun = $('#case-after').value.trim();
-  if (!sid || !beforeRun || !afterRun) throw new Error('请填写考生编号与两个 run_id');
-
-  const preset = Object.entries(CASE_PRESETS).find(([, p]) =>
-    p.sid === sid && p.before === beforeRun && p.after === afterRun);
-  if (preset) return loadCasePreset(preset[0], sid);
-
-  const [before, after] = await Promise.all([
-    API.get(`/api/students/${encodeURIComponent(sid)}/result`, { run_id: beforeRun }),
-    API.get(`/api/students/${encodeURIComponent(sid)}/result`, { run_id: afterRun }),
-  ]);
-  renderCaseSide($('#case-before-out'), before, after.volunteers);
-  renderCaseSide($('#case-after-out'), after, before.volunteers);
-}
-
 async function applyCasePreset(caseId) {
   const preset = CASE_PRESETS[caseId];
   if (!preset) return;
-  $('#case-sid').value = preset.sid;
-  $('#case-before').value = preset.before;
-  $('#case-after').value = preset.after;
   await loadCasePreset(caseId, preset.sid);
 }
 
 // ---------- 事件绑定 ----------
 
-$('#run-list').addEventListener('change', e => {
-  const rid = e.target.value;
-  if (!rid) return;
-  state.runId = rid;
-  localStorage.setItem('sim.runId', rid);
-  setStatus(`运行 ${rid}`);
-  $('#run-info').textContent = `当前运行 ${rid}`;
+$('#scale').addEventListener('change', e => {
+  connectRun(e.target.value).catch(err => handleConnectError(err, true));
 });
-$('#btn-create').addEventListener('click', e => guard(e.currentTarget, createRun));
 $('#btn-run').addEventListener('click', e => guard(e.currentTarget, () => executeBatches([1, 2, 3, 4])));
 $('#btn-batch').addEventListener('click', e => guard(e.currentTarget, () => executeBatches([Number($('#batch-select').value)])));
 $('#btn-student').addEventListener('click', e => guard(e.currentTarget, loadStudent));
@@ -482,7 +538,6 @@ $('#btn-dist').addEventListener('click', e => guard(e.currentTarget, loadDistrib
 $('#btn-export').addEventListener('click', e => guard(e.currentTarget, exportCsv));
 $('#btn-export-stats').addEventListener('click', e => guard(e.currentTarget, exportStatsCsv));
 $('#btn-school').addEventListener('click', e => guard(e.currentTarget, loadSchoolStats));
-$('#btn-case').addEventListener('click', e => guard(e.currentTarget, loadCase));
 $('#case-preset').addEventListener('change', e => guard(e.currentTarget, () => applyCasePreset(e.target.value)));
 
 $('#page-size').addEventListener('change', () => {
@@ -492,7 +547,7 @@ $('#page-size').addEventListener('change', () => {
 });
 
 [['sid', 'btn-student'], ['pid', 'btn-plan'], ['quota-school', 'btn-quota'],
- ['quota-junior', 'btn-quota'], ['school-id', 'btn-school'], ['case-sid', 'btn-case']]
+ ['quota-junior', 'btn-quota'], ['school-id', 'btn-school']]
   .forEach(([input, button]) => {
     $(`#${input}`).addEventListener('keydown', e => {
       if (e.key === 'Enter') $(`#${button}`).click();

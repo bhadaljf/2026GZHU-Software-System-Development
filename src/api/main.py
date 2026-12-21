@@ -7,19 +7,25 @@
 - 默认真实模式：调用 4 号查询层并强制 ``mock=False``；库/模块未就绪返回 501/503，
   不静默回退假数据；
 - ``API_MOCK=1``：返回 src/api/mocks.py 的假数据，供页面独立演示（含案例对比）。
+
+启动阶段（lifespan）会在监听前预连接小数据集库与 15 万库：补齐表/索引、校验规模
+并缓存 run -> 数据库映射；库内没有 run 时自动补建一条，已有 run 不会重复新建。
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
+from contextlib import asynccontextmanager
+from html import escape as html_escape
 from importlib import import_module
 from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -40,7 +46,19 @@ _RUN_DB: dict[str, Path] = {}
 # 真实模式下由 /execute 写入、/progress 读取；mock 模式不使用。
 _PROGRESS: dict[str, dict] = {}
 
-app = FastAPI(title="广州中考录取模拟")
+_SCALE_LABEL = {"small": "小数据集", "large": "15 万"}
+_RUN_NAME = {"small": "小数据集", "large": "15 万大数据集"}
+_RUN_STATUS = {"small": "运行小数据集", "large": "运行 15 万大数据集"}
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """服务开始监听前预连接小数据集库与 15 万库。"""
+    _preconnect_all()
+    yield
+
+
+app = FastAPI(title="广州中考录取模拟", lifespan=lifespan)
 app.mount("/css", StaticFiles(directory=INTERFACE / "css"), name="css")
 app.mount("/js", StaticFiles(directory=INTERFACE / "js"), name="js")
 
@@ -142,6 +160,28 @@ def _db_for_scale(scale: str) -> Path:
     return SMALL_DB if scale == "small" else LARGE_DB
 
 
+def _open_db_with_schema(scale: str) -> tuple[sqlite3.Connection, Path]:
+    """打开（必要时初始化）指定规模的库，补齐 run/log/索引并校验规模。"""
+    init_db = _need("src.store", "init_db")
+    connect = _need("src.store", "connect")
+    ensure_run = _need("src.run_meta", "ensure_schema")
+
+    db_path = _db_for_scale(scale)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    if not db_path.exists():
+        init_db(str(db_path), str(BASE / "db" / "schema.sql"))
+    conn = connect(str(db_path))
+    try:
+        ensure_run(conn)
+        _ensure_sql(conn, BASE / "db" / "schema_log.sql")
+        _ensure_sql(conn, BASE / "db" / "stage2_query_indexes.sql")
+        _check_db_scale(conn, scale)
+    except Exception:
+        conn.close()
+        raise
+    return conn, db_path
+
+
 def _run_db(run_id: str) -> Path | None:
     """按 run_id 找到它所在的库（小数据集库 / 15 万库）。"""
     if run_id in _RUN_DB:
@@ -206,6 +246,7 @@ def _balances(run_id: str, batches: list[int], db_path: Path | None = None) -> l
                     "batch": batch,
                     "quota": stats.get("quota_total"),
                     "admitted": stats.get("admitted_count"),
+                    "carry_out": stats.get("carry_out_quota", 0),
                     "remaining": stats.get("remaining_quota"),
                 })
             return out
@@ -283,9 +324,51 @@ def _run_large_job(run_id: str, batches: list[int], rules: dict,
             conn.close()
 
 
+def _initial_runs() -> dict[str, dict]:
+    """取每个规模最新 run，由服务端注入首页，页面打开即显示当前运行。"""
+    try:
+        rows = mocks.list_runs() if mocks.MOCK else list_runs(None)
+    except Exception:
+        return {}
+    latest: dict[str, dict] = {}
+    for row in rows or []:
+        scale = (
+            "large"
+            if row.get("scale") == "large"
+            or str(row.get("data_version", "")).startswith("large")
+            else "small"
+        )
+        stamp = str(row.get("created_at") or "")
+        cur = latest.get(scale)
+        if cur is None or stamp > str(cur.get("created_at") or ""):
+            latest[scale] = {
+                "run_id": row.get("run_id"),
+                "scale": scale,
+                "operator": row.get("operator"),
+                "created_at": stamp,
+            }
+    return latest
+
+
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(INTERFACE / "index.html")
+def index() -> HTMLResponse:
+    page_html = (INTERFACE / "index.html").read_text(encoding="utf-8")
+    initial = _initial_runs()
+    default = initial.get("small") or initial.get("large")
+    if default:
+        status = _RUN_STATUS[default["scale"]]
+        info = f"当前运行：{_RUN_NAME[default['scale']]}"
+    else:
+        status = "未运行"
+        info = "未连接运行"
+    initial_json = json.dumps(initial, ensure_ascii=False).replace("</", "<\\/")
+    page_html = (
+        page_html
+        .replace("__INITIAL_STATUS__", html_escape(status))
+        .replace("__INITIAL_INFO__", html_escape(info))
+        .replace("__PRECONNECT_JSON__", initial_json)
+    )
+    return HTMLResponse(page_html, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/health")
@@ -352,6 +435,56 @@ def _create_run_unique(conn, db_path: Path, create, year: int, rules: dict,
     return run_id
 
 
+def _preconnect_one(scale: str) -> None:
+    """预连接一个库：补齐结构、缓存已有 run；完全没有 run 时补建一条。"""
+    db_path = _db_for_scale(scale)
+    dataset_path = BASE / "data" / "small" / "dataset.json"
+    if not db_path.exists() and scale == "small" and not dataset_path.exists():
+        raise FileNotFoundError(f"small 数据集未就绪：缺少 {dataset_path}")
+
+    conn, db_path = _open_db_with_schema(scale)
+    try:
+        list_fn = _need("src.run_meta", "list_runs")
+        rows = list_fn(conn)
+        for row in rows:
+            _RUN_DB[row["run_id"]] = db_path
+        if rows:
+            run_id = rows[0]["run_id"]
+            action = "连接"
+        else:
+            if scale == "small" and not dataset_path.exists():
+                raise FileNotFoundError(f"small 数据集未就绪：缺少 {dataset_path}")
+            load_rules = _need("src.config", "load_rules")
+            create = _need("src.run_meta", "create_run")
+            rules = load_rules()
+            seed = (rules.get("data") or {}).get("seed")
+            data_version = f"{scale}-v1" + (f"-seed{seed}" if seed is not None else "")
+            run_id = _create_run_unique(
+                conn, db_path, create, 2026, rules, data_version, OPERATOR
+            )
+            _RUN_DB[run_id] = db_path
+            action = "自动补建"
+    finally:
+        conn.close()
+    print(
+        f"[preconnect] {scale}: {db_path.name} -> {run_id}"
+        f"（{_SCALE_LABEL[scale]}，{action}）",
+        flush=True,
+    )
+
+
+def _preconnect_all() -> None:
+    """FastAPI 启动钩子：监听前预连接两个库；单个库失败不阻塞另一个。"""
+    if mocks.MOCK:
+        print("[preconnect] mock 模式，跳过数据库预连接", flush=True)
+        return
+    for scale in ("small", "large"):
+        try:
+            _preconnect_one(scale)
+        except Exception as exc:
+            print(f"[preconnect] {scale} 失败: {exc}", flush=True)
+
+
 @app.post("/api/runs")
 def create_run(req: RunRequest) -> dict:
     if req.scale not in ("small", "large"):
@@ -368,13 +501,10 @@ def create_run(req: RunRequest) -> dict:
             status_code=409,
             detail=(
                 f"{req.scale} 数据集未就绪：缺少 {dataset_path}。"
-                "请先生成/拷贝对应数据后再新建运行。"
+                "请先生成/拷贝对应数据后再刷新页面。"
             ),
         )
 
-    init_db = _need("src.store", "init_db")
-    connect = _need("src.store", "connect")
-    ensure_run = _need("src.run_meta", "ensure_schema")
     create = _need("src.run_meta", "create_run")
     load_rules = _need("src.config", "load_rules")
 
@@ -382,16 +512,8 @@ def create_run(req: RunRequest) -> dict:
     seed = (rules.get("data") or {}).get("seed")
     data_version = f"{req.scale}-v1" + (f"-seed{seed}" if seed is not None else "")
 
-    db_path = _db_for_scale(req.scale)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    if not db_path.exists():
-        init_db(str(db_path), str(BASE / "db" / "schema.sql"))
-    conn = connect(str(db_path))
+    conn, db_path = _open_db_with_schema(req.scale)
     try:
-        ensure_run(conn)
-        _ensure_sql(conn, BASE / "db" / "schema_log.sql")
-        _ensure_sql(conn, BASE / "db" / "stage2_query_indexes.sql")
-        _check_db_scale(conn, req.scale)
         run_id = _create_run_unique(
             conn, db_path, create, req.year, rules, data_version, OPERATOR
         )
@@ -530,7 +652,7 @@ def case_compare(
     case_id: str,
     student_id: str = Query(..., description="考生编号"),
 ) -> dict:
-    """案例预设前后对照；数据来自 5 号 c04/c05 夹具，不写业务库。"""
+    """案例预设前后对照（C01/C02，对应 5 号 c04/c05 夹具），不写业务库。"""
     data = mocks.case_compare(case_id, student_id)
     if not data.get("exists", False):
         raise HTTPException(status_code=404, detail=f"案例不存在: {case_id}")

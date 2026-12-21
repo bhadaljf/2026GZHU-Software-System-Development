@@ -9,15 +9,15 @@ mock 与 small 仅用于测试、对账和页面排练。
 
 | 文件 | 页面 / 内容 |
 | --- | --- |
-| `screenshots/01-run-control.png` | 运行控制：已有运行、进度、四批余额 |
+| `screenshots/01-run-control.png` | 运行控制：当前运行、进度、四批余额（截图为旧版入口） |
 | `screenshots/02-student-query.png` | 考生查询：录取去向与各志愿原因 |
 | `screenshots/03-plan-list.png` | 计划与名单：计划汇总、名单分页 |
 | `screenshots/03-quota.png` | 第二批名额分配：高中—初中 |
 | `screenshots/04-batch-stats.png` | 批次统计：统计卡与计划明细 |
 | `screenshots/04-distribution.png` | 分数分布：分段人数与参考线 |
 | `screenshots/04-school-stats.png` | 学校统计：总体、分批、分类、计划 |
-| `screenshots/05-case-c04.png` | 案例 c04：S03 调整志愿前后 |
-| `screenshots/05-case-c05.png` | 案例 c05：S03 全批次未录 |
+| `screenshots/05-case-c04.png` | 案例 C01（原 c04，文件名为历史归档）：S03 调整志愿前后 |
+| `screenshots/05-case-c05.png` | 案例 C02（原 c05，文件名为历史归档）：S03 全批次未录 |
 | `screenshots/06-export-csv.png` | 导出 CSV 与 Excel 打开效果 |
 
 ## 视频

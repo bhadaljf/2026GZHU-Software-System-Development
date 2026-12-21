@@ -23,21 +23,22 @@ MOCK = os.getenv("API_MOCK", "0") == "1"
 
 RUN_BEFORE = "RUN20261121-01"
 RUN_AFTER = "RUN20261121-02"
-# 5 号 c04/c05 案例预设；不写入 run 表，只供案例对比页按 run_id 取考生结果。
-RUN_C04_BEFORE = "RUN20261211-C04A"
-RUN_C04_AFTER = "RUN20261211-C04B"
-RUN_C05 = "RUN20261211-C05"
-# 案例预设 -> (调整前 run, 调整后 run)；c05 是单 run 全批次滑档，左右取同一 run。
+# 5 号 c04/c05 映射为页面案例 C01/C02；不写入 run 表，只供案例对比页按 run_id 取考生结果。
+RUN_C01_BEFORE = "RUN20261211-C01A"
+RUN_C01_AFTER = "RUN20261211-C01B"
+RUN_C02_BEFORE = "RUN20261211-C02A"
+RUN_C02_AFTER = "RUN20261211-C02B"
+# 案例预设 -> (调整前 run, 调整后 run)
 CASE_RUNS = {
-    "mock-s01": (RUN_BEFORE, RUN_AFTER),
-    "c04": (RUN_C04_BEFORE, RUN_C04_AFTER),
-    "c05": (RUN_C05, RUN_C05),
+    "C01": (RUN_C01_BEFORE, RUN_C01_AFTER),
+    "C02": (RUN_C02_BEFORE, RUN_C02_AFTER),
 }
-# 5 号 c04/c05 里 S03 的分数/同分序号与常规 mock 不同（案例固定 620 / 4）。
+# 两个滑档案例里 S03 的分数/同分序号固定为 620 / 4
 CASE_STUDENT_OVERRIDES = {
-    RUN_C04_BEFORE: {"S03": (620, 4)},
-    RUN_C04_AFTER: {"S03": (620, 4)},
-    RUN_C05: {"S03": (620, 4)},
+    RUN_C01_BEFORE: {"S03": (620, 4)},
+    RUN_C01_AFTER: {"S03": (620, 4)},
+    RUN_C02_BEFORE: {"S03": (620, 4)},
+    RUN_C02_AFTER: {"S03": (620, 4)},
 }
 
 REASONS = [
@@ -92,7 +93,7 @@ PLANS = {
              "quota": 2, "control_line": 492, "remaining": 2},
     "P-LARGE": {"plan_id": "P-LARGE", "school_id": "H03", "batch": 3, "category": "unified",
                 "quota": 120, "control_line": 492, "remaining": 0, "demo": True},
-    # 5 号 c04/c05 案例用计划；demo=True 不进入批次/学校统计，只供案例对比页查询。
+    # C01/C02（对应 5 号 c04/c05）案例用计划；demo=True 不进入批次/学校统计，只供案例对比页查询。
     "P01": {"plan_id": "P01", "school_id": "H01", "batch": 1, "category": "self_recruit",
             "quota": 4, "control_line": 500, "remaining": 0, "demo": True},
     "P02": {"plan_id": "P02", "school_id": "H01", "batch": 2, "category": "quota",
@@ -133,12 +134,13 @@ RESULTS = {
         {"batch": 3, "plan_id": "P-B3", "student_id": "S06", "score": 715, "tie_seq": 3,
          "volunteer_no": 1, "admit_order": 1},
     ],
-    RUN_C04_BEFORE: [],
-    RUN_C04_AFTER: [
+    RUN_C01_BEFORE: [],
+    RUN_C01_AFTER: [
         {"batch": 2, "plan_id": "P05", "student_id": "S03", "score": 620, "tie_seq": 4,
          "volunteer_no": 1, "admit_order": 3},
     ],
-    RUN_C05: [],
+    RUN_C02_BEFORE: [],
+    RUN_C02_AFTER: [],
 }
 
 # 第二批名额到校子计划（plan_id + junior_school_id -> 名额；R22 以“高中—初中”为名额单位）
@@ -167,15 +169,24 @@ VOLUNTEERS = {
     "S03": {
         RUN_BEFORE: [(2, 1, "P-C2", "admitted", None), (3, 1, "P-A3", "skipped", "R04")],
         RUN_AFTER: [(2, 1, "P-C2", "admitted", None), (3, 1, "P-A3", "skipped", "R04")],
-        RUN_C04_BEFORE: [
+        RUN_C01_BEFORE: [
             (2, 1, "P02", "skipped", "R02"),
             (2, 2, "P05", "skipped", "R02"),
         ],
-        RUN_C04_AFTER: [
+        RUN_C01_AFTER: [
             (2, 1, "P05", "admitted", None),
             (2, 2, "P02", "pending", None),
         ],
-        RUN_C05: [
+        RUN_C02_BEFORE: [
+            (1, 1, "P01", "skipped", "R03"),
+            (2, 1, "P02", "skipped", "R02"),
+            (2, 2, "P05", "skipped", "R02"),
+            (3, 1, "P03", "skipped", "R02"),
+            (3, 2, "P06", "skipped", "R02"),
+            (4, 1, "P07", "skipped", "R02"),
+            (4, 2, "P08", "skipped", "R02"),
+        ],
+        RUN_C02_AFTER: [
             (1, 1, "P01", "skipped", "R03"),
             (2, 1, "P05", "skipped", "R02"),
             (2, 2, "P02", "skipped", "R02"),
@@ -211,10 +222,10 @@ VOLUNTEERS = {
 
 RULES_LINES = {"control_line": 492, "gradient_first": 712, "gradient_delta": 40}
 BALANCES = [
-    {"batch": 1, "quota": 1, "admitted": 0, "remaining": 1},
-    {"batch": 2, "quota": 1, "admitted": 1, "remaining": 0},
-    {"batch": 3, "quota": 4, "admitted": 3, "remaining": 1},
-    {"batch": 4, "quota": 2, "admitted": 0, "remaining": 2},
+    {"batch": 1, "quota": 1, "admitted": 0, "carry_out": 0, "remaining": 1},
+    {"batch": 2, "quota": 1, "admitted": 1, "carry_out": 0, "remaining": 0},
+    {"batch": 3, "quota": 4, "admitted": 3, "carry_out": 0, "remaining": 1},
+    {"batch": 4, "quota": 2, "admitted": 0, "carry_out": 0, "remaining": 2},
 ]
 
 
@@ -311,7 +322,7 @@ def _plan_items(batch: int | None = None, school_id: str | None = None,
 
 
 def list_runs() -> list[dict]:
-    """mock 下固定两条案例运行，供页面“已有运行”下拉使用。"""
+    """mock 下固定两条案例运行，供页面自动连接当前运行使用。"""
     return [
         {"run_id": RUN_BEFORE, "year": 2026, "data_version": "small-v1",
          "operator": "6号", "created_at": "2026-11-21T10:00:00", "scale": "small"},
@@ -407,9 +418,9 @@ def student_result(student_id: str, run_id: str) -> dict:
 
 
 def case_compare(case_id: str, student_id: str) -> dict:
-    """案例预设前后对照（5 号 c04/c05 的页面演示数据）。
+    """案例预设前后对照（页面 C01/C02 对应 5 号 c04/c05 的演示数据）。
 
-    真实库的 volunteer 表没有 run_id，同一库只能存一套志愿；因此 c04/c05
+    真实库的 volunteer 表没有 run_id，同一库只能存一套志愿；因此 C01/C02
     的“调整前/调整后”用本模块的固定夹具展示，不写入业务表。
     """
     runs = CASE_RUNS.get(case_id)

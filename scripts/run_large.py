@@ -217,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n完成：db={db}")
     print(f"      run_id={run_id}")
     print(f"      总耗时 {time.perf_counter() - started:.2f}s")
-    print("页面验收：启动单服务后，在 01 运行控制 → 已有运行 里选择该 run_id")
+    print(f"页面验收：启动单服务后刷新页面，会自动连接最新运行（{run_id}）")
     return 0
 
 

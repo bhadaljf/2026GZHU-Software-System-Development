@@ -1,0 +1,9 @@
+﻿run_id,plan_id,batch,category,school_id,school_name,quota,carry_in,quota_total,admitted_count,remaining,min_score,max_score,last_student_id,last_score,last_tie_seq,last_volunteer_no,last_admit_order
+RUN20261224-02,P01,1,self_recruit,H01,示范高中1,4,0,4,2,0,680,710,S01,680,2,1,2
+RUN20261224-02,P02,2,quota,H01,示范高中1,10,0,10,0,0,,,,,,,
+RUN20261224-02,P03,3,unified,H01,示范高中1,16,12,28,0,28,,,,,,,
+RUN20261224-02,P04,1,self_recruit,H02,示范高中2,2,0,2,2,0,665,690,S09,665,10,1,2
+RUN20261224-02,P05,2,quota,H02,示范高中2,8,0,8,0,0,,,,,,,
+RUN20261224-02,P06,3,unified,H02,示范高中2,12,8,20,0,20,,,,,,,
+RUN20261224-02,P07,4,unified,H03,普高3,20,0,20,0,20,,,,,,,
+RUN20261224-02,P08,4,unified,H04,普高4,18,0,18,0,18,,,,,,,

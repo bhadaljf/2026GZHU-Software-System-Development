@@ -1,0 +1,9 @@
+﻿plan_id,year,high_school_id,batch,category,quota,control_line,remaining
+P01,2026,H01,1,self_recruit,4,500,0
+P02,2026,H01,2,quota,10,492,0
+P03,2026,H01,3,unified,16,492,28
+P04,2026,H02,1,self_recruit,2,520,0
+P05,2026,H02,2,quota,8,492,0
+P06,2026,H02,3,unified,12,492,20
+P07,2026,H03,4,unified,20,492,20
+P08,2026,H04,4,unified,18,492,18

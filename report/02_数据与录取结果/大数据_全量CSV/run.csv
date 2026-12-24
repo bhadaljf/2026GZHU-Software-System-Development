@@ -1,0 +1,2 @@
+﻿run_id,year,params_json,data_version,operator,created_at
+RUN20261224-01,2026,"{""batch_volunteer_limit"": {""batch1"": 1, ""batch2"": 3, ""batch3"": 6, ""batch4"": 6}, ""control_line"": 492, ""data"": {""high_schools"": 150, ""middle_schools"": 500, ""seed"": 20261119, ""students"": 150000}, ""gradient"": {""delta"": 40, ""first_line"": 712}, ""plan_ratio"": {""quota_ratio"": 0.5, ""self_recruit_cap"": 0.1}, ""run"": {""snapshot_prefix"": ""RUN""}, ""year"": 2026}",large-v1-seed20261119,2号,2026-12-24T16:33:16

@@ -3,10 +3,19 @@
 小数据 run_id: RUN20261224-02 / data_version: small-seed_small
 大数据 run_id: RUN20261224-01 / data_version: large-v1-seed20261119
 
-1. 小数据_模拟数据与录取结果.xlsx
-2. 大数据_模拟数据与录取结果_汇总与抽样.xlsx
-3. 小数据_全量CSV
-4. 大数据_全量CSV
+1. 小数据_模拟数据与录取结果.xlsx（18 个工作表）
+2. 大数据_模拟数据与录取结果_汇总与抽样.xlsx（21 个工作表）
+3. 小数据_全量CSV/（小数据原表 12 张）
+4. 大数据_全量CSV/（大数据原表；投档日志按 GitHub 限制拆分为 admit_log_part1.csv、admit_log_part2.csv）
+5. 小数据_未录取考生.csv（12 人）
+6. 大数据_未录取考生_全量.csv（62868 人）
 
-大数据全量 CSV 包含 run、middle_school、high_school、student、plan、quota_plan、
-self_recruit_eligibility、volunteer、admit_result、admit_log、carry_log、plan_summary 共 12 张表。
+新增工作表：
+- 小数据_未录取考生
+- 大数据_未录取考生抽样（300 人）
+- 批次1录取名单 — 批次4录取名单
+
+注意：
+- 大数据 admit_log.csv 原始文件约 106 MB，超过 GitHub 单文件 100 MB 上限；
+  仓库提交使用 admit_log_part1.csv、admit_log_part2.csv，合计 1230526 条。
+- 本地完整 admit_log.csv 可另行保留，不建议直接提交到 GitHub。
